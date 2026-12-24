@@ -1,0 +1,51 @@
+# Fahrpraxis
+
+Fahrsimulator im Browser: Autofahren üben in der erfundenen Stadt Gänsefurt, mit deutschem Verkehrsrecht.
+
+**Spielen:** https://fahrpraxis.wbg.gg
+
+- **Sechs Autos** mit eigenem Innenraum, Instrumenten und frei wählbarer Farbe: Kiebitz und Falke (Schaltgetriebe), Reiher und Bussard (Automatik), Kolibri und Albatros (Elektro)
+- **15 Lektionen**, von der ersten Fahrt über Kreisverkehr, Straßenbahn, Einparken und Nachtfahrt bis zur praktischen Prüfung, dazu freie Fahrt
+- **Verkehr mit Regeln:** Autos, Busse, Radfahrer, Straßenbahnen und Fußgänger beachten Ampeln, Rechts vor links, Vorfahrt und Zebrastreifen
+- **Prüfer:** Verstöße werden sofort erklärt, mit Paragraf und ungefährem Bußgeld
+- **Navi** mit Karte und Ansagen, drei Spiegel, Blick zur Seite und nach hinten, Licht, Scheibenwischer
+- **Sound:** Motor, Schaltung, Kupplung, Reifen, Regen und Umgebung werden live erzeugt
+
+Die Bußgelder sind gerundete Richtwerte. Das Spiel ersetzt keine Fahrschule.
+
+## Steuerung
+
+| Taste | Funktion |
+| --- | --- |
+| W / S / A / D oder Pfeile | Gas, Bremse, Lenken |
+| Umschalt links | Kupplung |
+| 1 bis 6, N, R | Gänge, Leerlauf, rückwärts |
+| F, R, N, P | Automatik und Elektro: D, R, N, P |
+| T, U, Leertaste | Motor, Gurt, Handbremse |
+| Q / E, X | Blinker, Warnblinker |
+| B, G, O | Abblendlicht, Fernlicht, Wischer |
+| J / L, I, K, Maus ziehen | links/rechts, Innenspiegel, hinten, frei umsehen |
+| C, M, H, Esc | Außenkamera, Navi-Zoom, Hupe, Pause |
+
+Ein Gamepad funktioniert auch. In den Einstellungen gibt es eine Kupplungshilfe.
+
+## Entwicklung
+
+```sh
+npm install
+npm run dev       # Entwicklungsserver
+npm test          # Fahrphysik, Verkehr, Prüfer und ein Roboter, der Lektionen durchfährt
+npm run build     # nach dist/
+```
+
+TypeScript, three.js und Vite. Stadt, Fahrzeuge und Texturen entstehen im Code, es gibt keine Bilddateien. Ein Push auf `main` testet, baut und veröffentlicht über GitHub Pages.
+
+- `src/sim` – Fahrphysik, Verkehr, Ampeln, Regeln, Navi, Lektionen (läuft ohne Browser)
+- `src/world` – Stadtplan, Straßennetz, Gebäude
+- `src/models`, `src/gfx` – Fahrzeuge, Cockpits, Schilder, Himmel, Regen
+- `src/audio` – Klangerzeugung und Sprache
+- `src/game`, `src/ui` – Spielablauf, Menü, Anzeigen
+
+## Dank
+
+Stimme: [Piper](https://github.com/OHF-Voice/piper1-gpl) mit dem Modell `de_DE-thorsten-medium` (Datensatz von Thorsten Müller, CC0). Schriften: Barlow und Inter (SIL OFL).

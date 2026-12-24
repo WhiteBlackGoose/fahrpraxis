@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import { Network } from '../src/world/network';
+const n = new Network();
+const pl = (p: { xs: Float64Array; zs: Float64Array }) => [...p.xs].map((x, i) => `${x.toFixed(1)},${p.zs[i].toFixed(1)}`).join(' ');
+let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${process.argv[3] ?? '-560 -330 1120 870'}" width="1600"><rect x="-600" y="-400" width="1300" height="1000" fill="#eee"/>`;
+for (const e of n.edges) s += `<polyline points="${pl(e.center)}" fill="none" stroke="#999" stroke-width="${e.hw * 2}"/>`;
+for (const l of n.lanes) s += `<polyline points="${pl(l.path)}" fill="none" stroke="${l.tram ? '#c0c' : l.dir > 0 ? '#06c' : '#0a4'}" stroke-width=".3"/>`;
+for (const c of n.conns) s += `<polyline points="${pl(c.path)}" fill="none" stroke="${c.tram ? '#c0c' : c.turn === 'left' ? '#e00' : c.turn === 'right' ? '#f80' : '#000'}" stroke-width=".25"/>`;
+for (const w of n.walks) s += `<polyline points="${pl(w.path)}" fill="none" stroke="${w.crossing ? '#fff' : '#a63'}" stroke-width=".5"/>`;
+for (const b of n.bays) s += `<circle cx="${b.x}" cy="${b.z}" r="1" fill="${b.taken ? '#333' : '#fff'}"/>`;
+fs.writeFileSync(process.argv[2], s + '</svg>');
+const dead = n.lanes.filter((l) => !l.out.length && l.to.def.kind !== 'end');
+console.log(n.edges.length, 'edges', n.lanes.length, 'lanes', n.conns.length, 'conns', n.bays.length, 'bays', n.walks.length, 'walks; dead lanes:', dead.map((l) => `${l.from.id}-${l.to.id}/${l.idx}`));
