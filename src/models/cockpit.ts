@@ -24,19 +24,45 @@ export const THEMES: Record<CarId, Theme> = {
   albatros: { dash: '#26292d', low: '#dfe0de', accent: '#aeb6bb', seat: '#e4e3df', seat2: '#8a9095', lining: '#3a3d41', glow: '#5a9bff', wheel: 'square', cluster: 'slim', accentRough: 0.2, accentMetal: 0.9, eyeY: -0.29, dials: { bg: '#05070b', ink: '#eaf2ff', needle: '#5a9bff', font: '"Inter Variable",Arial' } },
 };
 
-export function createCockpit(id: CarId, color: THREE.ColorRepresentation): Cockpit {
+/** Where our working parts sit in the interior of a loaded model; cars without an entry keep our own interior. */
+interface Fit { eye: V3; column: V3; cluster: V3; clusterSize: [number, number]; screen: V3; screenSize: [number, number]; lever: V3; brake: V3; pedals: [number, number]; inner: V3; outer: V3; /** windscreen: half width, y, z below and above */ glass: [V3, V3] }
+export const FITS: Partial<Record<CarId, Fit>> = {
+  kiebitz: { eye: [-0.345, 1.17, 0.2], column: [-0.345, 0.865, -0.335], cluster: [-0.346, 0.938, -0.522], clusterSize: [0.29, 0.1], screen: [0.06, 0.985, -0.47], screenSize: [0.225, 0.143], lever: [-0.005, 0.47, -0.52], brake: [0.05, 0.5, 0.2], pedals: [0.56, -0.93], inner: [0, 1.32, -0.195], outer: [0.93, 0.99, -0.44], glass: [[0.6, 1.02, -0.99], [0.5, 1.385, -0.31]] },
+  reiher: { eye: [-0.344, 1.2, 0.2], column: [-0.344, 0.935, -0.255], cluster: [-0.32, 0.972, -0.455], clusterSize: [0.33, 0.12], screen: [0.09, 1.01, -0.44], screenSize: [0.25, 0.155], lever: [0.01, 0.52, -0.41], brake: [0.05, 0.5, 0.2], pedals: [0.68, -0.76], inner: [0, 1.365, -0.115], outer: [0.86, 1.05, -0.3], glass: [[0.74, 1.05, -0.79], [0.58, 1.42, -0.28]] },
+  kolibri: { eye: [-0.34, 1.16, 0.15], column: [-0.34, 0.917, -0.4], cluster: [-0.34, 0.962, -0.67], clusterSize: [0.22, 0.106], screen: [0.067, 0.95, -0.66], screenSize: [0.25, 0.157], lever: [0.067, 0.8, -0.68], brake: [0, 0.4, 0.2], pedals: [0.63, -0.89], inner: [0, 1.285, -0.45], outer: [0.81, 0.96, -0.47], glass: [[0.64, 0.98, -0.84], [0.58, 1.335, -0.54]] },
+};
+
+/** Grain and weave without textures, and a little less light towards the floor. */
+function detailed(m: THREE.MeshStandardMaterial, cloth: boolean) {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCab = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vCab;
+float cabH(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float cabN(vec3 p){ vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(cabH(i), cabH(i + vec3(1,0,0)), f.x), mix(cabH(i + vec3(0,1,0)), cabH(i + vec3(1,1,0)), f.x), f.y), mix(mix(cabH(i + vec3(0,0,1)), cabH(i + vec3(1,0,1)), f.x), mix(cabH(i + vec3(0,1,1)), cabH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float cabFar = 1. - smoothstep(.0008, .003, length(fwidth(vCab)));
+float cabG = ${cloth ? '(sin(vCab.x * 1500.) * sin((vCab.y + vCab.z) * 1500.) * .5 + cabN(vCab * 420.) - .5) * .3' : '(cabN(vCab * 520.) - .5) * .34'};
+diffuseColor.rgb *= (1. + cabG * cabFar) * mix(.5, 1.04, smoothstep(.25, .95, vCab.y)) * (.95 + .1 * cabN(vCab * 9.));`);
+  };
+  m.customProgramCacheKey = () => `cab${cloth}`; return m;
+}
+
+export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitted = false): Cockpit {
+  const fit = fitted ? FITS[id] : undefined;
   const d = BODIES[id]; const B = new Body(d); const T = THEMES[id];
   const root = new THREE.Group();
-  const eye = new THREE.Vector3(-0.37, d.H + T.eyeY, 0.2);
+  const eye = fit ? new THREE.Vector3(...fit.eye) : new THREE.Vector3(-0.37, d.H + T.eyeY, 0.2);
   const lip = Math.min(d.cowl + 0.44, eye.z - 0.66);
   const topY = Math.min(d.cowlY + 0.015, eye.y - 0.175);
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
   const paint = std({ color, roughness: T.accentRough, metalness: 0.1 });
   const mats: Record<string, THREE.Material> = {
-    soft: std({ roughness: 0.82 }), cloth: std({ roughness: 1 }), shiny: std({ roughness: 0.22, metalness: 0.1 }), metal: std({ roughness: 0.25, metalness: 0.9 }), accent: T.accent === 'paint' ? paint : std({ color: T.accent, roughness: T.accentRough, metalness: T.accentMetal }),
+    soft: detailed(std({ roughness: 0.78 }), false), cloth: detailed(std({ roughness: 1 }), true), shiny: std({ roughness: 0.22, metalness: 0.1 }), metal: std({ roughness: 0.25, metalness: 0.9 }), accent: T.accent === 'paint' ? paint : std({ color: T.accent, roughness: T.accentRough, metalness: T.accentMetal }),
     glow: std({ color: 0x111111, emissive: new THREE.Color(T.glow), emissiveIntensity: 0.5 }), paint,
   };
-  const M = new Mesher();
+  // S: the still life around the driver, replaced by the model where there is one. F: housings of the working parts, always there.
+  const S = new Mesher(); const F = fit ? new Mesher() : S; let M = S;
   const rbox = (mat: string, w: number, h: number, dd: number, x: number, y: number, z: number, r = 0.03) => { M.push().translate(x, y, z).geom(mat, new RoundedBoxGeometry(w, h, dd, 3, Math.min(r, w / 2.01, h / 2.01, dd / 2.01))).pop(); };
   const hw = B.belt(d.cowl + 0.2) - 0.02;
 
@@ -61,20 +87,21 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation): Cock
   M.color('#0b0c0d').box('soft', 0.3, topY - (slim ? 0.2 : 0.22), lip + (slim ? -0.03 : 0.033), hw - 0.06, topY - (slim ? 0.197 : 0.217), lip + (slim ? -0.02 : 0.036));
 
   // steering wheel and instrument binnacle
-  const cS: [number, number] = ({ round: [0.27, 0.125], sport: [0.31, 0.13], classic: [0.31, 0.125], wide: [0.33, 0.125], tablet: [0.24, 0.115], slim: [0.34, 0.095] } as Record<Theme['cluster'], [number, number]>)[T.cluster];
-  const cz = lip + (T.cluster === 'slim' ? 0.075 : T.cluster === 'tablet' ? 0.06 : 0.035); const cy = eye.y - (T.cluster === 'slim' ? 0.2 : 0.245) - cS[1] * 0.35;
-  const tilt = Math.atan2(eye.y - cy, eye.z - cz) * 0.75;
+  const cS: [number, number] = fit ? fit.clusterSize : ({ round: [0.27, 0.125], sport: [0.31, 0.13], classic: [0.31, 0.125], wide: [0.33, 0.125], tablet: [0.24, 0.115], slim: [0.34, 0.095] } as Record<Theme['cluster'], [number, number]>)[T.cluster];
+  const cz = fit ? fit.cluster[2] : lip + (T.cluster === 'slim' ? 0.075 : T.cluster === 'tablet' ? 0.06 : 0.035); const cy = fit ? fit.cluster[1] : eye.y - (T.cluster === 'slim' ? 0.2 : 0.245) - cS[1] * 0.35;
+  const tilt = Math.atan2(eye.y - cy, eye.z - cz) * (fit ? 0.5 : 0.75); const cx = fit ? fit.cluster[0] : eye.x;
   const plane = (w: number, h: number, x: number, y: number, z: number, rx: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x080808 })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0, 'YXZ'); root.add(m); return m; };
-  const cluster = plane(cS[0], cS[1], eye.x, cy, cz + 0.012, -tilt, 0);
-  M.push().translate(eye.x, cy, cz).rotX(-tilt);
+  const cluster = plane(cS[0], cS[1], cx, cy, cz + 0.012, -tilt, 0);
+  if (T.cluster === 'tablet' || T.cluster === 'slim') M = F;
+  M.push().translate(cx, cy, cz).rotX(-tilt);
   if (T.cluster === 'tablet' || T.cluster === 'slim') { M.color('#0a0b0c'); rbox('shiny', cS[0] + 0.02, cS[1] + 0.018, 0.018, 0, 0, 0, 0.008); } else {
     M.color(T.dash); const w = cS[0] / 2 + 0.022; const h = cS[1] / 2 + 0.014; const arch: V3[][] = [[], []];
     for (let i = 0; i <= 14; i++) { const a = Math.PI * (i / 14); const c = -Math.cos(a); const q = T.cluster === 'round' ? 0.75 : 0.45; const x = Math.sign(c) * Math.abs(c) ** q * w; const y = Math.sin(a) ** q * h * 2 - h; arch[0].push([x, y, -0.05]); arch[1].push([x * 0.985, y, 0.075]); }
     M.grid('soft', arch, false).color('#0a0a0b').grid('soft', arch.map((r) => r.map(([x, y, z]) => [x * 0.96, y * 0.96, z] as V3)), true);
     M.color(T.dash).box('soft', -w, -h - 0.02, -0.05, w, -h, 0.03); M.color('#0a0a0b').box('soft', -w, -h, -0.02, w, h * 0.9, 0.0, 'yxX');
   }
-  M.pop();
-  const column = new THREE.Group(); column.position.set(eye.x, eye.y - (id === 'albatros' ? 0.41 : 0.375), eye.z - 0.55); column.rotation.x = -0.42; root.add(column);
+  M.pop(); M = S;
+  const column = new THREE.Group(); if (fit) column.position.set(...fit.column); else column.position.set(eye.x, eye.y - (id === 'albatros' ? 0.41 : 0.375), eye.z - 0.55); column.rotation.x = -0.42; root.add(column);
   const wheel = new THREE.Group(); column.add(wheel);
   { const W = new Mesher(); const R = id === 'falke' || id === 'kolibri' ? 0.178 : 0.188; const pts: V3[] = [];
     for (let i = 0; i < 44; i++) { const a = (i / 44) * Math.PI * 2; let x = Math.cos(a) * R; let y = Math.sin(a) * R; if (T.wheel === 'flat') y = Math.max(y, -R * 0.82); if (T.wheel === 'square') { const c = Math.cos(a); const s = Math.sin(a); x = Math.sign(c) * Math.abs(c) ** 0.72 * R; y = Math.sign(s) * Math.abs(s) ** 0.72 * R * 0.87; } pts.push([x, y, 0]); }
@@ -87,15 +114,15 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation): Cock
     W.color('#c9ced1').push().translate(0, -0.006, 0.019).rotX(Math.PI / 2).cyl('metal', 0.014, 0, 0.003, 18).pop();
     if (id !== 'kiebitz') { W.color(T.accentMetal > 0.5 ? '#b9bec2' : '#0d0e0f'); for (const s of [-1, 1]) bx('shiny', 0.034, 0.022, 0.012, s * 0.085, 0.0, 0.0, 0.004); }
     for (const [k, g] of W.geometries()) { const m = new THREE.Mesh(g, mats[k]); wheel.add(m); } }
-  M.push().translate(eye.x, eye.y - 0.4, eye.z - 0.62).rotX(-0.42); M.color('#141517'); rbox('soft', 0.085, 0.085, 0.2, 0, 0, -0.06, 0.02); M.pop();
-  const stalk = new THREE.Group(); stalk.position.set(eye.x, eye.y - 0.385, eye.z - 0.6); root.add(stalk);
+  M = F; M.push().translate(eye.x, column.position.y - 0.025, column.position.z - 0.07).rotX(-0.42); M.color('#141517'); rbox('soft', 0.085, 0.085, 0.2, 0, 0, -0.06, 0.02); M.pop(); M = S;
+  const stalk = new THREE.Group(); stalk.position.set(eye.x, column.position.y - 0.01, column.position.z - 0.05); root.add(stalk);
   { const W = new Mesher(); W.color('#1a1c1e').tube('soft', [[-0.04, 0, 0], [-0.12, 0.012, 0.012], [-0.165, 0.02, 0.02]], 0.008, 6); stalk.add(new THREE.Mesh(W.geometry('soft'), mats.soft)); const V = new Mesher(); V.color('#1a1c1e').tube('soft', [[0.04, 0, 0], [0.12, 0.012, 0.012], [0.165, 0.02, 0.02]], 0.008, 6); const v = new THREE.Mesh(V.geometry('soft'), mats.soft); v.position.copy(stalk.position); root.add(v); }
 
   // navigation display
-  const sS: [number, number] = id === 'albatros' ? [0.36, 0.215] : id === 'kolibri' ? [0.27, 0.17] : id === 'bussard' ? [0.33, 0.165] : id === 'kiebitz' ? [0.235, 0.15] : [0.27, 0.165];
-  const sx = 0.03; const sy = id === 'kiebitz' ? topY - 0.05 : topY - 0.015; const sz = lip + 0.05; const sry = -0.16; const srx = -0.18;
+  const sS: [number, number] = fit ? fit.screenSize : id === 'albatros' ? [0.36, 0.215] : id === 'kolibri' ? [0.27, 0.17] : id === 'bussard' ? [0.33, 0.165] : id === 'kiebitz' ? [0.235, 0.15] : [0.27, 0.165];
+  const [sx, sy, sz] = fit ? fit.screen : [0.03, id === 'kiebitz' ? topY - 0.05 : topY - 0.015, lip + 0.05]; const sry = -0.16; const srx = -0.18;
   const screen = plane(sS[0], sS[1], sx, sy, sz + 0.013, srx, sry);
-  { M.push().translate(sx, sy, sz).rotY(sry).rotX(srx); M.color('#0a0b0c'); rbox('shiny', sS[0] + 0.022, sS[1] + 0.022, 0.02, 0, 0, 0, 0.009); M.pop(); }
+  { M = F; M.push().translate(sx, sy, sz).rotY(sry).rotX(srx); M.color('#0a0b0c'); rbox('shiny', sS[0] + 0.022, sS[1] + 0.022, 0.02, 0, 0, 0, 0.009); M.pop(); M = S; }
   // climate controls
   const ky = topY - (slim ? 0.2 : 0.265); M.color('#141618');
   if (!slim) { rbox('shiny', 0.26, 0.07, 0.03, 0, ky, lip + 0.025, 0.012); for (const x of [-0.08, 0, 0.08]) { M.push().translate(x, ky, lip + 0.04).rotX(Math.PI / 2); M.color('#2b2e31').cyl('soft', 0.022, 0, 0.018, 18); M.color(T.glow).box('glow', -0.0015, 0.018, -0.02, 0.0015, 0.02, -0.008); M.pop(); } }
@@ -106,13 +133,13 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation): Cock
   M.color('#ffffff'); if (id !== 'kolibri') rbox('accent', 0.16, 0.012, 0.34, 0, consoleY + 0.003, lip + 0.26, 0.005);
   M.color('#0c0d0e'); for (const z of [0.12, 0.21]) M.push().translate(-0.035 + (z > 0.2 ? 0.07 : 0), consoleY + 0.006, z).cyl('shiny', 0.036, 0, 0.004, 18).pop();
   M.color(T.seat); rbox('cloth', 0.17, 0.09, 0.3, 0, consoleY + 0.06, 0.45, 0.03);
-  const lever = new THREE.Group(); root.add(lever); const manual = id === 'kiebitz' || id === 'falke'; lever.position.set(-0.02, id === 'kolibri' ? topY - 0.2 : consoleY, id === 'kolibri' ? lip + 0.02 : lip + 0.25);
+  const lever = new THREE.Group(); root.add(lever); const manual = id === 'kiebitz' || id === 'falke'; if (fit) lever.position.set(...fit.lever); else lever.position.set(-0.02, id === 'kolibri' ? topY - 0.2 : consoleY, id === 'kolibri' ? lip + 0.02 : lip + 0.25);
   { const W = new Mesher(); if (manual) { W.color('#1b1c1e').lathe('soft', [[0.055, 0], [0.035, 0.05], [0.012, 0.09]], 14).color('#b9bec2').cyl('metal', 0.007, 0.05, 0.15, 8).color(id === 'falke' ? '#c9ced1' : '#17181a').lathe(id === 'falke' ? 'metal' : 'soft', [[0.012, 0.145], [0.026, 0.165], [0.027, 0.185], [0.015, 0.202], [0.001, 0.205]], 16); } else if (id === 'kolibri') { W.color('#24282a').push().rotX(Math.PI / 2).cyl('soft', 0.035, 0, 0.03, 20).pop(); } else { W.color('#141618').push().translate(0, 0.04, 0).geom('shiny', new RoundedBoxGeometry(0.045, 0.085, 0.06, 3, 0.014)).pop(); }
     for (const [k, g] of W.geometries()) lever.add(new THREE.Mesh(g, mats[k])); }
   let handbrake: THREE.Group | null = null;
-  if (manual) { handbrake = new THREE.Group(); handbrake.position.set(0.06, consoleY, 0.33); const W = new Mesher(); W.color('#1b1c1e').tube('soft', [[0, 0, 0], [0, 0.045, -0.1], [0, 0.055, -0.24]], 0.014, 8).color('#c9ced1').tube('metal', [[0, 0.055, -0.24], [0, 0.0555, -0.252]], 0.008, 8); for (const [k, g] of W.geometries()) handbrake.add(new THREE.Mesh(g, mats[k])); root.add(handbrake); } else { M.color('#101214'); rbox('shiny', 0.03, 0.012, 0.03, 0.06, consoleY + 0.008, 0.05, 0.004); }
+  if (manual) { handbrake = new THREE.Group(); if (fit) handbrake.position.set(...fit.brake); else handbrake.position.set(0.06, consoleY, 0.33); const W = new Mesher(); W.color('#1b1c1e').tube('soft', [[0, 0, 0], [0, 0.045, -0.1], [0, 0.055, -0.24]], 0.014, 8).color('#c9ced1').tube('metal', [[0, 0.055, -0.24], [0, 0.0555, -0.252]], 0.008, 8); for (const [k, g] of W.geometries()) handbrake.add(new THREE.Mesh(g, mats[k])); root.add(handbrake); } else { M.color('#101214'); rbox('shiny', 0.03, 0.012, 0.03, 0.06, consoleY + 0.008, 0.05, 0.004); }
   // pedals
-  const pedal = (x: number, w: number, h: number) => { const g = new THREE.Group(); g.position.set(x, 0.52, lip - 0.12); const W = new Mesher(); W.color('#222426').tube('m', [[0, 0, 0], [0, -0.14, 0.02], [0, -0.2, 0.05]], 0.008, 5).color('#8d9296').push().translate(0, -0.22, 0.06).rotX(-0.5).box('m', -w / 2, -h / 2, -0.008, w / 2, h / 2, 0.008).pop(); g.add(new THREE.Mesh(W.geometry('m'), mats.metal)); root.add(g); return g; };
+  const pedal = (x: number, w: number, h: number) => { const g = new THREE.Group(); g.position.set(x, fit ? fit.pedals[0] : 0.52, fit ? fit.pedals[1] : lip - 0.12); const W = new Mesher(); W.color('#222426').tube('m', [[0, 0, 0], [0, -0.14, 0.02], [0, -0.2, 0.05]], 0.008, 5).color('#8d9296').push().translate(0, -0.22, 0.06).rotX(-0.5).box('m', -w / 2, -h / 2, -0.008, w / 2, h / 2, 0.008).pop(); g.add(new THREE.Mesh(W.geometry('m'), mats.metal)); root.add(g); return g; };
   const pedals = { clutch: manual ? pedal(eye.x - 0.14, 0.055, 0.055) : null, brake: pedal(eye.x - (manual ? 0.01 : 0.04), manual ? 0.055 : 0.11, 0.055), gas: pedal(eye.x + 0.12, 0.045, 0.12) };
 
   // floor, doors, pillars, roof
@@ -165,21 +192,22 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation): Cock
     const g = new THREE.ShapeGeometry(s, 6); const uv = g.attributes.uv; const p = g.attributes.position; for (let i = 0; i < p.count; i++) uv.setXY(i, 1 - (p.getX(i) / w + 0.5), p.getY(i) / h + 0.5);
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe6ebee })); m.position.set(...pos); m.lookAt(new THREE.Vector3(...back)); root.add(m); return m;
   };
-  const im: V3 = [0.02, ft[1] - 0.085, ft[2] - 0.13]; const toEye = (p: V3, k: number): V3 => [lerp(p[0], eye.x, k), lerp(p[1], eye.y, k), p[2] + (eye.z - p[2]) * k + (1 - k) * 0.6];
+  M = F; const im: V3 = fit ? fit.inner : [0.02, ft[1] - 0.085, ft[2] - 0.13]; const toEye = (p: V3, k: number): V3 => [lerp(p[0], eye.x, k), lerp(p[1], eye.y, k), p[2] + (eye.z - p[2]) * k + (1 - k) * 0.6];
   const inner = glassMesh(0.27, 0.074, im, toEye(im, 0.55), 0.02);
-  { M.push().mul(inner.matrixWorld.compose(inner.position, inner.quaternion, inner.scale)); M.color('#141517'); rbox('soft', 0.29, 0.09, 0.03, 0, 0, -0.018, 0.013); M.pop(); M.tube('soft', [[im[0], im[1] + 0.02, im[2] - 0.03], [im[0], ft[1] + 0.005, ft[2] - 0.06]], 0.011, 6); }
+  { M.push().mul(inner.matrixWorld.compose(inner.position, inner.quaternion, inner.scale)); M.color('#141517'); rbox('soft', 0.29, 0.09, 0.03, 0, 0, -0.018, 0.013); M.pop(); if (!fit) M.tube('soft', [[im[0], im[1] + 0.02, im[2] - 0.03], [im[0], ft[1] + 0.005, ft[2] - 0.06]], 0.011, 6); }
   const mz = lerp(d.cowl, ft[2], 0.28); const mx = lerp(fb[0], ft[0], 0.2) + 0.16;
-  const out = ([-1, 1] as const).map((s) => { const p: V3 = [s * mx, d.cowlY + 0.1, mz + 0.05]; const g = glassMesh(0.205, 0.135, p, toEye(p, 0.35), 0.03); M.push().mul(new THREE.Matrix4().compose(g.position, g.quaternion, new THREE.Vector3(1, 1, 1))); M.color('#ffffff'); rbox('paint', 0.235, 0.16, 0.09, 0, 0, -0.05, 0.04); M.color('#0b0c0d'); rbox('soft', 0.222, 0.15, 0.02, 0, 0, -0.011, 0.009); M.pop(); M.color('#111213').tube('soft', [[s * (fb[0] - 0.03), d.cowlY + 0.02, mz + 0.02], [s * (mx - 0.05), d.cowlY + 0.05, mz + 0.02]], 0.022, 6); return g; });
+  const out = ([-1, 1] as const).map((s) => { const p: V3 = fit ? [s * fit.outer[0], fit.outer[1], fit.outer[2]] : [s * mx, d.cowlY + 0.1, mz + 0.05]; const g = glassMesh(0.205, 0.135, p, toEye(p, 0.35), 0.03); M.push().mul(new THREE.Matrix4().compose(g.position, g.quaternion, new THREE.Vector3(1, 1, 1))); M.color('#ffffff'); rbox('paint', 0.235, 0.16, 0.09, 0, 0, -0.05, 0.04); M.color('#0b0c0d'); rbox('soft', 0.222, 0.15, 0.02, 0, 0, -0.011, 0.009); M.pop(); if (!fit) M.color('#111213').tube('soft', [[s * (fb[0] - 0.03), d.cowlY + 0.02, mz + 0.02], [s * (mx - 0.05), d.cowlY + 0.05, mz + 0.02]], 0.022, 6); return g; });
 
   // windscreen for rain, wipers in its plane
-  const wsP = patch(mm(fb, -1), mm(fb, 1), mm(ft, 1), mm(ft, -1), [0, 0.5, -0.86], 0.05);
+  const [gb, gt] = fit ? fit.glass : [fb, ft];
+  const wsP = patch(mm(gb, -1), mm(gb, 1), mm(gt, 1), mm(gt, -1), [0, 0.5, -0.86], 0.05);
   const WS = new Mesher(); WS.color('#ffffff'); { const pts: V3[][] = []; for (let i = 0; i <= 8; i++) pts.push(Array.from({ length: 13 }, (_, j) => wsP(j / 12, i / 8, 0.002))); WS.grid('g', pts, false, (i, j) => [j / 12, i / 8]); }
   const windscreen = new THREE.Mesh(WS.geometry('g'), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); windscreen.renderOrder = 5; root.add(windscreen);
   const wipers: THREE.Object3D[] = [];
-  const upDir = new THREE.Vector3(0, ft[1] - fb[1], ft[2] - fb[2]).normalize(); const xAxis = new THREE.Vector3(1, 0, 0); const nrm = xAxis.clone().cross(upDir);
-  for (const [x, len] of [[-0.12, 0.56], [0.5, 0.5]]) { const p = wsP(0.5 + x / (2 * fb[0]), 0.02, 0.022); const g = new THREE.Group(); g.position.set(...p); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, upDir, nrm)); const arm = new THREE.Group(); g.add(arm); const W = new Mesher(); W.color('#0c0d0e').box('m', -len, -0.006, -0.004, 0, 0.006, 0.004).box('m', -len - 0.02, -0.01, -0.016, -len * 0.25, -0.004, -0.004); arm.add(new THREE.Mesh(W.geometry('m'), mats.soft)); root.add(g); wipers.push(arm); }
+  const upDir = new THREE.Vector3(0, gt[1] - gb[1], gt[2] - gb[2]).normalize(); const xAxis = new THREE.Vector3(1, 0, 0); const nrm = xAxis.clone().cross(upDir);
+  for (const [x, len] of [[-0.12, 0.56], [0.5, 0.5]]) { const p = wsP(0.5 + x / (2 * gb[0]), 0.02, 0.022); const g = new THREE.Group(); g.position.set(...p); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, upDir, nrm)); const arm = new THREE.Group(); g.add(arm); const W = new Mesher(); W.color('#0c0d0e').box('m', -len, -0.006, -0.004, 0, 0.006, 0.004).box('m', -len - 0.02, -0.01, -0.016, -len * 0.25, -0.004, -0.004); arm.add(new THREE.Mesh(W.geometry('m'), mats.soft)); root.add(g); wipers.push(arm); }
 
-  for (const [k, g] of M.geometries()) { const m = new THREE.Mesh(g, mats[k]); m.name = k; root.add(m); }
+  for (const [k, g] of F.geometries()) { const m = new THREE.Mesh(g, mats[k]); m.name = k; root.add(m); }
   return {
     root, eye, wheel, cluster, clusterSize: cS, screen, screenSize: sS, mirrors: { inner, left: out[0], right: out[1] }, lever, pedals, handbrake, wipers, windscreen, stalk, theme: T,
     setNight(k) { (mats.glow as THREE.MeshStandardMaterial).emissiveIntensity = 0.35 + k * 1.1; },

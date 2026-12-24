@@ -6,6 +6,8 @@ import type { CarId } from '../sim/cars';
 import { rng } from '../sim/path';
 import type { Person, Traffic, VehKind, Vehicle } from '../sim/traffic';
 import { BODIES, buildBody, wheel } from './body';
+import { FITS } from './cockpit';
+import { loadModel, lowModels, type CarModel } from './loaded';
 
 /** rotation.y for a model that faces -Z, given a heading. */
 export const yawOf = (a: number) => -a - Math.PI / 2;
@@ -16,7 +18,10 @@ const LIGHT_BASE: Record<string, string> = { head: '#dfe6ea', tail: '#8c1210', l
 
 export class HeroCar {
   root = new THREE.Group();
-  upper = new THREE.Group();
+  /** built-in body: what the driver sees of his car from inside, and everything until the model is loaded */ private base = new THREE.Group();
+  private upper = new THREE.Group();
+  private model: THREE.Group | null = null; private own: THREE.Material[] = [];
+  private inside = false; private gone = false;
   steer: THREE.Group[] = [];
   wheels: THREE.Object3D[] = [];
   private mats: Record<string, THREE.MeshStandardMaterial> = {};
@@ -33,28 +38,61 @@ export class HeroCar {
     for (const l of LIGHTS) this.mats[l] = std({ color: LIGHT_BASE[l], roughness: 0.12, metalness: 0.1, emissive: l === 'tail' ? 0xff0502 : l === 'left' || l === 'right' ? 0xff7a00 : 0xfff4e0, emissiveIntensity: 0 });
     for (const part of ['lower', 'upper'] as const) {
       const M = new Mesher(); buildBody(M, id, true, part);
-      const g = part === 'lower' ? this.root : this.upper;
+      const g = part === 'lower' ? this.base : this.upper;
       for (const [k, geo] of M.geometries()) { const m = new THREE.Mesh(geo, this.mats[k]); m.castShadow = true; m.receiveShadow = true; g.add(m); }
     }
-    this.root.add(this.upper);
+    this.base.add(this.upper); this.root.add(this.base);
     const W = new Mesher(); wheel(W, d.R, d.spokes, d.rim, true);
     const geos = [...W.geometries()];
     for (const [i, [z, s]] of ([[-d.wb / 2, -1], [-d.wb / 2, 1], [d.wb / 2, -1], [d.wb / 2, 1]] as const).entries()) {
       const holder = new THREE.Group(); holder.position.set(s * (d.W / 2 - 0.125), d.R, z);
       const spin = new THREE.Group(); const face = new THREE.Group(); if (s < 0) face.rotation.y = Math.PI;
       for (const [k, g] of geos) { const m = new THREE.Mesh(g, this.mats[k]); m.castShadow = true; face.add(m); }
-      spin.add(face); holder.add(spin); this.root.add(holder);
+      spin.add(face); holder.add(spin); this.base.add(holder);
       this.wheels.push(spin); if (i < 2) this.steer.push(holder);
     }
+    loadModel(id).then((m) => { if (!this.gone) this.attach(m); }).catch(() => undefined);
   }
-  setColor(c: THREE.ColorRepresentation) { this.paint.color.set(c); }
+  /** Inside: the model where its interior is good enough, else our own bonnet and doors around our own cockpit. */
+  setInside(on: boolean) { this.inside = on; this.upper.visible = !on; const fits = this.model && FITS[this.id]; this.base.visible = (on && !fits) || !this.model; if (this.model) this.model.visible = !on || !!fits; for (const o of this.outer) o.visible = !on; }
+  /** the model brings its own interior, and it is loaded */ get fitted() { return !!this.model && !!FITS[this.id]; }
+  /** called once the detailed model is there */ onModel: (() => void) | null = null;
+  /** what we replace or do not want to look through from inside */ private outer: THREE.Object3D[] = [];
+
+  private attach(m: CarModel) {
+    const g = new THREE.Group(); const std = (o: THREE.MeshPhysicalMaterialParameters) => { const q = new THREE.MeshPhysicalMaterial(o); this.own.push(q); return q; };
+    const paint = std({ color: this.paint.color, roughness: 0.34, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03 }); this.modelPaint = paint;
+    const glass = std({ color: 0x10171a, roughness: 0.03, metalness: 0.2, transparent: true, opacity: 0.55, envMapIntensity: 1.6, side: THREE.DoubleSide });
+    const mats = new Map<THREE.Material, THREE.Material>();
+    const pick = (role: string, src: THREE.MeshStandardMaterial): THREE.Material => {
+      if (role === 'paint') return paint; if (role === 'glass') return glass; if (role === 'roofPaint') return this.roof ??= std({ color: 0xf1efe8, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 });
+      let q = mats.get(src); if (q) return q;
+      if (LIGHTS.includes(role)) q = std({ map: src.map, color: src.map ? 0xffffff : LIGHT_BASE[role], roughness: 0.1, transparent: src.transparent, emissive: (this.mats[role] as THREE.MeshStandardMaterial).emissive, emissiveIntensity: 0, side: THREE.DoubleSide });
+      else if (role === 'lens') q = std({ color: 0xffffff, roughness: 0.03, transparent: true, opacity: 0.16, envMapIntensity: 1.5 });
+      else { q = src.clone(); this.own.push(q); const s = q as THREE.MeshStandardMaterial; s.side = THREE.DoubleSide; s.transparent = false; if (role === 'wheel') { s.metalness = Math.min(s.metalness, 0.6); s.roughness = Math.max(s.roughness, 0.35); } if (role === 'interior') { s.roughness = Math.max(s.roughness, 0.7); s.metalness = 0; const t = TINT[this.id]; if (t) s.color.setRGB(...t); } }
+      mats.set(src, q); if (LIGHTS.includes(role)) this.lamps.push([role, q as THREE.MeshPhysicalMaterial]); return q;
+    };
+    const add = (to: THREE.Object3D, l: CarModel['body']) => { for (const p of l) { const q = new THREE.Mesh(p.geometry, pick(p.role, p.material)); q.castShadow = p.role !== 'glass' && p.role !== 'lens'; q.receiveShadow = p.role !== 'interior' && p.role !== 'misc'; if (p.role === 'glass' || p.role === 'sweeper' || to === steer) this.outer.push(q); to.add(q); } };
+    const steer = new THREE.Group(); g.add(steer); add(g, m.body); add(steer, m.steer);
+    for (const [i, h] of m.info.hubs.entries()) { const holder = new THREE.Group(); holder.position.fromArray(h); const spin = new THREE.Group(); const face = new THREE.Group(); if (h[0] < 0) face.rotation.y = Math.PI; add(face, m.wheel); spin.add(face); holder.add(spin); g.add(holder); this.wheels.push(spin); if (i < 2) this.steer.push(holder); }
+    const pm = new THREE.MeshStandardMaterial({ map: plate(), roughness: 0.4 }); this.own.push(pm);
+    for (const [z, y, rot] of [[m.info.front - 0.012, PLATE_Y[this.id][0], Math.PI], [m.info.rear + 0.012, PLATE_Y[this.id][1], 0]]) { const q = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.11, 0.012), pm); q.position.set(0, y, z); q.rotation.y = rot; g.add(q); }
+    g.traverse((o) => o.layers.mask = this.root.layers.mask); this.model = g; this.root.add(g); this.setInside(this.inside); if (this.state) this.setLights(this.state); this.onModel?.();
+  }
+  private modelPaint: THREE.MeshPhysicalMaterial | null = null; private roof: THREE.Material | null = null; private lamps: [string, THREE.MeshPhysicalMaterial][] = []; private state: LightState | null = null;
+  setColor(c: THREE.ColorRepresentation) { this.paint.color.set(c); this.modelPaint?.color.set(c); }
   setLights(s: LightState) {
     this.mats.head.emissiveIntensity = s.high ? 9 : s.low ? 5 : 0.05; this.mats.tail.emissiveIntensity = s.brake ? 1.5 : s.low ? 0.45 : 0;
     this.mats.left.emissiveIntensity = s.left ? 1.8 : 0; this.mats.right.emissiveIntensity = s.right ? 1.8 : 0; this.mats.rev.emissiveIntensity = s.reverse ? 3 : 0;
+    this.state = s; for (const [role, m] of this.lamps) m.emissiveIntensity = this.mats[role].emissiveIntensity;
   }
-  dispose() { this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); }
+  dispose() { this.gone = true; this.base.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); for (const m of this.own) m.dispose(); }
 }
 
+/** height of the number plates, front and rear */
+const PLATE_Y: Record<CarId, [number, number]> = { kiebitz: [0.4, 0.62], falke: [0.3, 0.42], reiher: [0.5, 0.45], bussard: [0.52, 0.8], kolibri: [0.38, 0.6], albatros: [0.4, 0.62] };
+/** brightens and colours the nearly black interior textures */
+const TINT: Partial<Record<CarId, [number, number, number]>> = { kiebitz: [4.2, 4.7, 5.4], reiher: [6.2, 4.6, 3.4], kolibri: [1.5, 1.62, 1.6] };
 let plateTex: THREE.Texture | null = null;
 function plate() {
   return (plateTex ??= texture(canvas(512, 108, (c) => {
@@ -156,11 +194,15 @@ export class Fleet {
     const rest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
     const kinds: [Kind, number][] = [['kiebitz', 60], ['falke', 60], ['reiher', 60], ['bussard', 60], ['kolibri', 60], ['albatros', 60], ['van', 14], ['truck', 10], ['bus', 10], ['ambulance', 2], ['bike', 16], ['tram', 10], ['tramMid', 6]];
     for (const [kind, max] of kinds) {
-      const M = new Mesher();
-      if (kind in BODIES) { const id = kind as CarId; buildBody(M, id, false); const d = BODIES[id]; for (const z of [-d.wb / 2, d.wb / 2]) both((s) => { M.push().translate(s * (d.W / 2 - 0.12), d.R, z); if (s < 0) M.rotY(Math.PI); wheel(M, d.R, d.spokes, d.rim, false); M.pop(); }); } else buildOther(M, kind);
+      const M = new Mesher(); const low = lowModels.get(kind as CarId); let geos: [string, THREE.BufferGeometry][] = [];
+      if (low) {
+        geos = low.body.map((p) => [p.role, p.geometry.clone()]);
+        for (const h of low.info.hubs) for (const p of low.wheel) { const g = p.geometry.clone(); if (h[0] < 0) g.rotateY(Math.PI); geos.push([p.role, g.translate(...h)]); }
+      } else if (kind in BODIES) { const id = kind as CarId; buildBody(M, id, false); const d = BODIES[id]; for (const z of [-d.wb / 2, d.wb / 2]) both((s) => { M.push().translate(s * (d.W / 2 - 0.12), d.R, z); if (s < 0) M.rotY(Math.PI); wheel(M, d.R, d.spokes, d.rim, false); M.pop(); }); } else buildOther(M, kind);
       const set: Set3 = { iA: new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), iB: new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), n: 0, max };
       const parts: Record<string, THREE.BufferGeometry[]> = { paint: [], glass: [], rest: [], lights: [] };
-      for (const [k, g] of M.geometries()) {
+      if (!low) geos = [...M.geometries()];
+      for (const [k, g] of geos) {
         const li = LIGHTS.indexOf(k);
         if (li >= 0) { g.setAttribute('ch', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(li), 1)); parts.lights.push(g); } else parts[k === 'paint' || k === 'glass' ? k : 'rest'].push(g);
       }

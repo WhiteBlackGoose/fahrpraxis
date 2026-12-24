@@ -18,7 +18,7 @@ async function cars() {
   sky.set({ dark: num('dark', 0), wet: 0, sunAz: num('az', 3.6) });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(200, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 })); ground.receiveShadow = true; scene.add(ground);
   const { HeroCar, Fleet } = await import('./models/vehicles');
-  const { CARS } = await import('./sim/cars');
+  const { CARS } = await import('./sim/cars'); const { loadModel, preload } = await import('./models/loaded'); await preload(CARS.map((c) => c.id)); await Promise.all(CARS.map((c) => loadModel(c.id)));
   if (q.has('fleet')) {
     const f = new Fleet(); scene.add(f.group);
     const kinds = ['kiebitz', 'falke', 'reiher', 'bussard', 'kolibri', 'albatros', 'van', 'truck', 'bus', 'ambulance', 'bike', 'bike'];
@@ -31,6 +31,7 @@ async function cars() {
     list.forEach((c, i) => { const h = new HeroCar(c.id, c.colors[num('c', 0)].hex); h.root.position.set((i % 3) * 4.4 - (list.length > 1 ? 4.4 : 0), 0, Math.floor(i / 3) * 6.5); h.root.rotation.y = THREE.MathUtils.degToRad(num('yaw', 35)); h.setLights({ low: q.has('on'), high: false, brake: q.has('on'), reverse: false, left: false, right: q.has('on') }); scene.add(h.root); });
     cam.fov = num('fov', 40); cam.updateProjectionMatrix(); const d = num('d', list.length > 1 ? 14 : 7); cam.position.set(0, num('h', list.length > 1 ? 5 : 1.6), -d); cam.lookAt(0, 0.6, list.length > 1 ? 2.5 : 0);
   }
+  await new Promise((f) => setTimeout(f, 60));
   sky.follow(cam.position); r.render(scene, cam);
   document.getElementById('info')!.textContent = `calls ${r.info.render.calls} tris ${r.info.render.triangles}`; w.ready = true;
 }
@@ -39,9 +40,10 @@ async function inside() {
   const id = q.get('cockpit') as 'kiebitz'; const col = carById(id).colors[0].hex;
   const net = new Network(); const town = new Town(net); if (!q.has('fast')) { await town.build(async () => {}); scene.add(town.group); }
   sky.set({ dark: num('dark', 0), wet: 0, sunAz: num('az', 2.3) }); if (!q.has('fast')) town.setLight(num('dark', 0), 0);
-  const h = new HeroCar(id, col); const c = createCockpit(id, col); h.upper.visible = false; h.root.add(c.root); c.setNight(num('dark', 0));
+  const h = new HeroCar(id, col); await (await import('./models/loaded')).loadModel(id); await new Promise((f) => setTimeout(f, 60)); const c = createCockpit(id, col, h.fitted); h.setInside(true); h.root.add(c.root); c.setNight(num('dark', 0));
   h.root.position.set(-200, 0, 5.2); h.root.rotation.y = -Math.PI / 2 + 0.03; scene.add(h.root); h.root.updateMatrixWorld();
   cam.fov = num('fov', 68); cam.near = 0.03; cam.updateProjectionMatrix(); c.root.add(cam); cam.position.copy(c.eye); cam.rotation.set(-THREE.MathUtils.degToRad(num('pitch', 5)), THREE.MathUtils.degToRad(num('yaw', 0)), 0, 'YXZ'); cam.updateMatrixWorld(true);
+  (w as unknown as Record<string, unknown>).hit = (x: number, y: number) => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), cam); rc.near = 0.05; const i = rc.intersectObject(h.root, true).find((q) => q.object.visible && !((q.object as THREE.Mesh).material as THREE.Material).transparent); return i ? h.root.worldToLocal(i.point.clone()).toArray().map((v) => +v.toFixed(3)) : null; };
   sky.follow(h.root.position); r.render(scene, cam); w.ready = true;
 }
 async function run() {

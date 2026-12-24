@@ -79,14 +79,22 @@ export class Game {
   setCar(id: CarId, color: string) {
     this.carId = id; this.color = color;
     if (this.hero) { this.scene.remove(this.hero.root); this.hero.dispose(); }
-    this.hero = new HeroCar(id, color); this.pit = createCockpit(id, color); this.hero.root.add(this.pit.root); this.hero.root.traverse((o) => o.layers.set(1)); this.scene.add(this.hero.root);
+    const hero = this.hero = new HeroCar(id, color); hero.root.traverse((o) => o.layers.set(1)); this.scene.add(hero.root); this.setPit(false);
+    hero.onModel = () => { if (hero.fitted && hero === this.hero) this.setPit(true); };
     this.car = new Car(carById(id)); this.car.autoClutch = this.opt.autoClutch;
+    this.sound.setCar(this.car.spec);
+    if (this.mode === 'menu') this.showroom();
+    this.pit.setNight(this.dark);
+  }
+  /** Our own cockpit at once; the one fitted into the detailed model as soon as that is loaded. */
+  private setPit(fitted: boolean) {
+    if (this.pit) { this.pit.root.removeFromParent(); this.pit.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+    this.pit = createCockpit(this.carId, this.color, fitted); this.pit.root.traverse((o) => o.layers.set(1)); this.hero.root.add(this.pit.root);
     const [cw, ch] = this.pit.clusterSize; this.clusterC.height = Math.round((768 * ch) / cw); const [sw, sh] = this.pit.screenSize; this.screenC.height = Math.round((640 * sh) / sw);
     this.clusterT?.dispose(); this.screenT?.dispose();
     this.clusterT = new THREE.CanvasTexture(this.clusterC); this.screenT = new THREE.CanvasTexture(this.screenC);
     for (const [t, m] of [[this.clusterT, this.pit.cluster], [this.screenT, this.pit.screen]] as const) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; m.material = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); }
-    this.pit.windscreen.material = this.wsMat; this.bindMirrors(); this.sound.setCar(this.car.spec);
-    if (this.mode === 'menu') this.showroom();
+    this.pit.windscreen.material = this.wsMat; this.bindMirrors();
     this.pit.setNight(this.dark);
   }
   setColor(c: string) { this.color = c; this.hero.setColor(c); this.pit.setColor(c); }
@@ -456,7 +464,7 @@ export class Game {
     const shake = this.jolt * Math.sin(this.time * 60) * 0.012 + (car.running && car.spec.drive !== 'ev' ? Math.sin(this.time * car.rpm * 0.05) * 0.0006 * clamp(1.4 - car.rpm / 1500, 0, 1) : 0);
     hero.root.position.set(car.x, this.mode === 'menu' ? 0.12 : Math.abs(car.v) > 3 && this.examiner?.edge?.def.cls === 'tramstr' ? Math.sin(this.time * 47) * 0.0022 : 0, car.z); hero.root.rotation.set(b.z + shake, yawOf(car.a), b.x * 0.9, 'YXZ');
     hero.steer.forEach((s) => (s.rotation.y = -car.steer)); hero.wheels.forEach((w) => (w.rotation.x -= (car.v / car.spec.wheelR) * dt));
-    hero.upper.visible = !inside; pit.root.visible = inside;
+    hero.setInside(inside); pit.root.visible = inside;
     const fl = this.flash(); hero.setLights({ low: state.low, high: state.high, brake: car.brake > 0.05, reverse: car.reversing && car.running, left: fl && (state.blink === -1 || state.hazard), right: fl && (state.blink === 1 || state.hazard) });
 
     // moving parts of the cockpit

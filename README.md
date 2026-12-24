@@ -39,7 +39,7 @@ npm test          # Fahrphysik, Verkehr, Prüfer und ein Roboter, der Lektionen 
 npm run build     # nach dist/
 ```
 
-TypeScript, three.js und Vite. Stadt, Fahrzeuge und Texturen entstehen im Code, es gibt keine Bilddateien. Ein Push auf `main` testet, baut und veröffentlicht den Branch `gh-pages` (GitHub Pages).
+TypeScript, three.js und Vite. Stadt, Schilder und Texturen entstehen im Code; die Autos sind fertige Modelle in `public/cars`. Ein Push auf `main` testet, baut und veröffentlicht den Branch `gh-pages` (GitHub Pages).
 
 - `src/sim` – Fahrphysik, Verkehr, Ampeln, Regeln, Navi, Lektionen (läuft ohne Browser)
 - `src/world` – Stadtplan, Straßennetz, Gebäude
@@ -49,4 +49,4 @@ TypeScript, three.js und Vite. Stadt, Fahrzeuge und Texturen entstehen im Code, 
 
 ## Dank
 
-Stimme: [Piper](https://github.com/OHF-Voice/piper1-gpl) mit dem Modell `de_DE-thorsten-medium` (Datensatz von Thorsten Müller, CC0). Schriften: Barlow und Inter (SIL OFL).
+Stimme: [Piper](https://github.com/OHF-Voice/piper1-gpl) mit dem Modell `de_DE-thorsten-medium` (Datensatz von Thorsten Müller, CC0). Schriften: Barlow und Inter (SIL OFL). Automodelle: Daniel Zhabotinsky und Darmstadt Graphics Group / Eric Chadwick (CC BY 4.0, bearbeitet), Einzelheiten in [CREDITS.md](CREDITS.md).
