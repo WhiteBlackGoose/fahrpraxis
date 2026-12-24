@@ -38,7 +38,7 @@ npm test          # Fahrphysik, Verkehr, Prüfer und ein Roboter, der Lektionen 
 npm run build     # nach dist/
 ```
 
-TypeScript, three.js und Vite. Stadt, Fahrzeuge und Texturen entstehen im Code, es gibt keine Bilddateien. Ein Push auf `main` testet, baut und veröffentlicht über GitHub Pages.
+TypeScript, three.js und Vite. Stadt, Fahrzeuge und Texturen entstehen im Code, es gibt keine Bilddateien. Ein Push auf `main` testet, baut und veröffentlicht den Branch `gh-pages` (GitHub Pages).
 
 - `src/sim` – Fahrphysik, Verkehr, Ampeln, Regeln, Navi, Lektionen (läuft ohne Browser)
 - `src/world` – Stadtplan, Straßennetz, Gebäude
