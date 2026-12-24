@@ -19,7 +19,9 @@ async function boot() {
   const set = loadSettings(); const sound = new Sound(); const ui = new UI($('#ui'), set, sound); const canvas = $('#view') as HTMLCanvasElement; const input = new Input(canvas);
   const game = new Game(canvas, net, town, input, sound, ui); ui.game = game; ui.build(); ui.apply();
   game.setCar(set.car, set.colors[set.car] ?? carById(set.car).colors[0].hex); ui.showMenu();
-  input.onKey = (c) => { if (c === 'Escape') { if (game.mode === 'drive') ui.pause(); return; } game.key(c); };
+  input.onKey = (c) => { if (c === 'Tab' && game.mode === 'drive') { ui.toggleKeys(); return; } game.key(c); };
+  // Esc is handled here alone: left to the browser, the key press that opens the pause dialog would close it again
+  addEventListener('keydown', (e) => { if (e.code !== 'Escape') return; e.preventDefault(); if (!e.repeat) ui.escape(); }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) ui.pause(); });
   if (location.search.includes('debug')) Object.assign(window, { game, ui });
   let last = performance.now();

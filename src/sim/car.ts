@@ -94,12 +94,12 @@ export class Car {
     // steering
     const sp = Math.abs(this.v);
     const grip = spec.grip * 9.81 * (1 - 0.3 * this.wet);
-    const lim = Math.min(spec.maxSteer, Math.atan((spec.wheelbase * grip * (c.analogSteer ? 1.05 : 0.62)) / Math.max(sp * sp, 1)));
+    const lim = Math.min(spec.maxSteer, Math.atan((spec.wheelbase * grip * (c.analogSteer ? 1.05 : 0.9)) / Math.max(sp * sp, 1)));
     const target = c.steer * lim;
     if (c.analogSteer) this.steer += (target - this.steer) * Math.min(1, dt * 12);
     else {
       const back = Math.abs(target) < Math.abs(this.steer) || target * this.steer < 0;
-      const rate = (back ? 1.15 : 0.62) * (1 - 0.45 * clamp(sp / 28, 0, 1));
+      const rate = back ? clamp(lim / 0.18, 0.35, 2.8) : clamp(lim / 0.32, 0.12, 1.7); // full lock in about a third of a second at any speed
       this.steer = approach(this.steer, target, rate * dt * (c.steer === 0 && sp < 0.3 ? 0 : 1));
     }
     let yaw = (this.v / spec.wheelbase) * Math.tan(this.steer) / (1 + 0.0022 * sp * sp);
@@ -200,7 +200,7 @@ export class Car {
       let engage = 1 - this.clutchPedal;
       if (this.autoClutch) {
         const wg = Math.abs((this.v / R) * ratio * spec.final) * toRpm;
-        engage = this.shifting > 0 ? 0 : wg > spec.idle * 1.05 ? 1 : clamp(this.gas * 0.55 + (wg / spec.idle) * 0.5 * (this.gas > 0.02 ? 1 : 0), 0, 0.9);
+        engage = this.shifting > 0 ? 0 : wg > spec.idle * 1.05 ? 1 : this.gas < 0.02 ? 0 : clamp(0.32 + 0.35 * clamp((rpm - spec.idle) / spec.idle, 0, 1.4) + 0.2 * (wg / spec.idle), 0, 0.9);
       }
       // bite point between 25 % and 70 % of pedal travel
       const bite = clamp((engage - 0.3) / 0.45, 0, 1);

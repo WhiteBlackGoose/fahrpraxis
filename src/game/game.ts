@@ -18,9 +18,10 @@ import type { Bay, Network } from '../world/network';
 import { overlap, type Box2, type Town } from '../world/town';
 import type { Input } from './input';
 
-export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; dark: number; wet: number; density: number }
-export interface GameUI { toast(kind: 'fault' | 'good' | 'info', title: string, text?: string, foot?: string): void; big(text: string, ms: number): void; finish(r: Result): void; fault(e: import('../sim/examiner').Entry): void; updateFault(e: import('../sim/examiner').Entry): void }
+export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; hints: boolean; dark: number; wet: number; density: number }
+export interface GameUI { toast(kind: 'fault' | 'good' | 'info', title: string, text?: string, foot?: string): void; big(text: string, ms: number): void; escape(): void; finish(r: Result): void; fault(e: import('../sim/examiner').Entry): void; updateFault(e: import('../sim/examiner').Entry): void }
 export interface Result { mission: Mission; passed: boolean; points: number; entries: Examiner['entries']; good: number; km: number; seconds: number; reason: string; note?: string }
+export interface Hint { key: string; text: string; sub?: string; step?: string; done?: boolean }
 const GRAVE: FaultId[] = ['rot', 'unfall', 'personenschaden', 'vorfahrt', 'rvl', 'linksabbieger', 'zebra', 'fussgaenger', 'einbahn', 'tram'];
 
 export class Game {
@@ -30,10 +31,11 @@ export class Game {
   traffic: Traffic | null = null; examiner: Examiner | null = null; navi: Navi | null = null; mission: Mission | null = null;
   player: PlayerBody = { player: true, x: 0, z: 0, a: 0, v: 0, length: 4, width: 1.8, blink: 0, wait: 0 };
   state: DriverState = { blink: 0, hazard: false, low: false, high: false, belt: false, lookL: 99, lookR: 99 };
-  opt: Options = { shoulder: true, autoClutch: false, coach: true, quality: 1, mouseSteer: false, dark: 0, wet: 0, density: 1 };
+  opt: Options = { shoulder: true, autoClutch: false, coach: true, quality: 1, mouseSteer: false, hints: true, dark: 0, wet: 0, density: 1 };
   mode: 'menu' | 'drive' | 'pause' | 'done' = 'menu';
   view: 'inside' | 'outside' = 'inside';
   wiper = 0; zoom = 1; time = 0; dark = 0; wet = 0; stage = 0; fps = 60; parkBay: Bay | null = null;
+  /** current step of the guided introduction, -1 = off */ tour = -1; private tourT = 0;
   parked: ParkedCar[] = []; note = '';
   private lookYaw = 0; private lookPitch = 0; private fov = 68; private bob = { x: 0, z: 0, vx: 0, vz: 0 };
   private clusterC = document.createElement('canvas'); private screenC = document.createElement('canvas'); private clusterT!: THREE.CanvasTexture; private screenT!: THREE.CanvasTexture;
@@ -102,14 +104,14 @@ export class Game {
   applyWeather(dark: number, wet: number) { this.dark = dark; this.wet = wet; this.sky.set({ dark, wet, sunAz: 2.2 }); this.town.setLight(dark, wet); this.pit?.setNight(dark); this.rain.mesh.visible = wet > 0.05; }
 
   begin(m: Mission) {
-    this.mission = m; this.stage = 0; this.note = ''; this.finishT = 0; this.wasSiren = false;
+    this.mission = m; this.stage = 0; this.tour = m.id === 'start' && this.opt.hints ? 0 : -1; this.tourT = 0; this.note = ''; this.finishT = 0; this.wasSiren = false;
     const free = m.special === 'free'; const dark = free ? this.opt.dark : m.dark; const wet = free ? this.opt.wet : m.wet; const dens = free ? this.opt.density : 1;
     this.car = new Car(carById(this.carId)); this.car.autoClutch = this.opt.autoClutch; this.car.wet = wet;
     Object.assign(this.state, { blink: 0, hazard: false, low: false, high: false, belt: false, lookL: 99, lookR: 99 }); this.wiper = 0; this.lookYaw = this.lookPitch = 0; this.view = 'inside'; this.overlapping = false;
     this.resetParked(); this.parkBay = null; this.bayMark.visible = false; this.ball.visible = false;
     const from = parseSpot(this.net, m.from); const p = spotPose(from); this.car.x = p.x; this.car.z = p.z; this.car.a = p.a;
     if (m.to.includes('BAY')) this.chooseBay(m);
-    this.applyWeather(dark, wet); this.input.reset(); this.input.mouseSteer = this.opt.mouseSteer;
+    this.applyWeather(dark, wet); this.input.reset(); this.input.foot = this.car.spec.ps < 90 ? 0.45 : 0.34; this.input.mouseSteer = this.opt.mouseSteer;
     Object.assign(this.player, { x: p.x, z: p.z, a: p.a, v: 0, length: this.car.spec.length, width: this.car.spec.width, blink: 0 });
     this.traffic = new Traffic(this.net, { cars: Math.round(m.cars * dens), bikes: Math.round(m.bikes * dens), people: Math.round(m.people * Math.min(1, dens + 0.2)), trams: m.trams, seed: Math.floor(Math.random() * 1e6) }, this.player);
     this.examiner = new Examiner(this.net, this.traffic, this.car, this.state, { shoulder: this.opt.shoulder, dark, wet });
@@ -152,6 +154,8 @@ export class Game {
     const { car, state, sound, input } = this; const n = /^(?:Digit|Numpad)(\d)$/.exec(code);
     if (n && car.spec.drive === 'manual') { this.shift(Number(n[1])); return; }
     switch (code) {
+      case 'Escape': this.ui.escape(); break; // gamepad start button
+      case 'Enter': this.tour = -1; break;
       case 'KeyT': { const was = car.running; const manualStart = car.spec.drive === 'manual' && !was; if (manualStart && input.clutch < 0.5 && car.gear !== 0 && !car.autoClutch) this.ui.toast('info', 'Kupplung treten zum Starten', 'Umschalt links halten, dann T. Oder Leerlauf einlegen (N).'); car.toggleEngine(); if (!was && car.cranking > 0) sound.starter(true); break; }
       case 'KeyU': state.belt = !state.belt; sound.belt(state.belt); break;
       case 'Space': car.toggleHandbrake(); break;
@@ -174,21 +178,75 @@ export class Game {
   }
   private blink(d: -1 | 1) { const s = this.state; s.blink = s.blink === d ? 0 : d; this.blinkTurned = 0; this.sound.switch(); }
   private shift(g: number) { const { car } = this; if (g > car.spec.ratios.length) return; car.setGear(g); }
-  private select(s: Selector) { const c = this.car; if (!c.setSelector(s) && c.selector === 'P' && c.brake < 0.15) this.ui.toast('info', 'Bremse treten zum Einlegen', 'Halte S gedrückt und wähle dann die Fahrstufe.'); }
+  private select(s: Selector) { const c = this.car; if (c.setSelector(s)) return; if (c.selector !== 'P') this.ui.toast('info', 'Erst ganz anhalten', `Mit S bremsen, dann ${s === 'D' ? 'F für vorwärts' : s === 'R' ? 'R für rückwärts' : 'P für Parken'} drücken.`); else if (c.brake < 0.15) this.ui.toast('info', 'Bremse treten zum Einlegen', 'Halte S gedrückt und wähle dann die Fahrstufe.'); }
   /** Back to the nearest lane after getting stuck. */
   recover() { const e = this.examiner; const spot = e?.edge ? { edge: e.edge, dir: e.dir, s: clamp(e.along, 5, e.edge.center.length - 12) } : parseSpot(this.net, this.mission!.from); if (spot.edge.prof.oneway) spot.dir = 1; if (!spot.edge.lanes.some((l) => !l.tram)) return; const p = spotPose(spot as Spot); this.car.x = p.x; this.car.z = p.z; this.car.a = p.a; this.car.v = 0; this.car.steer = 0; this.overlapping = false; }
 
-  /** What the learner should do next while getting the car going. */
-  hint(): { key: string; text: string } | null {
-    const { car, state, input } = this; const man = car.spec.drive === 'manual'; if (this.mission?.special === 'exam') return null;
+  /** Introduction in the first lesson: every control is tried once while the car stands still. */
+  private tourSteps(): Hint[] {
+    const { car, state, input } = this; const man = car.spec.drive === 'manual';
+    return [
+      { key: 'U', text: 'Anschnallen', sub: 'Drücke die Taste, die hier steht.', done: state.belt },
+      { key: 'J', text: 'Halten: nach links schauen', sub: 'So machst du den Schulterblick, bevor du links abbiegst.', done: state.lookL < 0.2 },
+      { key: 'L', text: 'Halten: nach rechts schauen', sub: 'Dasselbe vor dem Rechtsabbiegen. Mit gezogener Maus schaust du frei umher.', done: state.lookR < 0.2 },
+      { key: 'I', text: 'Halten: in den Innenspiegel schauen', sub: 'Mit K drehst du dich ganz nach hinten um.', done: input.has('KeyI') && this.fov < 48 },
+      { key: 'Q', text: 'Links blinken', sub: 'Vor jedem Abbiegen und Spurwechsel.', done: state.blink === -1 },
+      { key: 'E', text: 'Rechts blinken', sub: 'Dieselbe Taste noch einmal schaltet den Blinker aus.', done: state.blink === 1 },
+      { key: 'E', text: 'Blinker wieder aus', sub: 'Nach dem Abbiegen geht er meist von allein aus.', done: state.blink === 0 },
+      { key: 'A  D', text: 'Lenken', sub: 'Probier das Lenkrad aus. Die Pfeiltasten gehen auch.', done: Math.abs(car.steer) > 0.12 },
+      { key: 'S', text: 'Halten: bremsen', sub: 'Je länger du hältst, desto stärker bremst du.', done: car.brake > 0.6 },
+      ...(man && !car.autoClutch ? [{ key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Zum Schalten und Anhalten immer die Kupplung treten.', done: input.clutch > 0.9 }] : []),
+    ];
+  }
+
+  /** Reminders with the matching key, just before something has to be done. */
+  private roadHint(): Hint | null {
+    const { car, state } = this; const ex = this.examiner!; const navi = this.navi!; const g = navi.guide; const e = ex.edge; const v = Math.abs(car.v); const half = car.spec.length / 2; const j = ex.junction;
+    const side = (d: -1 | 1, why: string, steer: boolean): Hint | null => state.blink !== d ? { key: d < 0 ? 'Q' : 'E', text: `${d < 0 ? 'Links' : 'Rechts'} blinken`, sub: why } : this.opt.shoulder && (d < 0 ? state.lookL : state.lookR) > 6 ? { key: d < 0 ? 'J' : 'L', text: `Halten: Schulterblick nach ${d < 0 ? 'links' : 'rechts'}`, sub: why } : steer ? { key: d < 0 ? 'A' : 'D', text: `Nach ${d < 0 ? 'links' : 'rechts'} lenken`, sub: why } : null;
+    if (j) {
+      const l = navi.current; if (!l || l.node !== j.node) return null;
+      if (j.node.def.kind === 'roundabout') { const c = l.armOut.edge.center; const p = c.at(l.armOut.end === 0 ? 0 : c.length); return Math.hypot(p.x - car.x, p.z - car.z) < 19 ? side(1, `Hier aus dem Kreisverkehr heraus (${l.exit}. Ausfahrt)`, true) : { key: 'A', text: 'Dem Kreis folgen', sub: `Du nimmst die ${l.exit}. Ausfahrt.` }; }
+      return l.turn === 'straight' ? null : { key: l.turn === 'left' ? 'A' : 'D', text: `Nach ${l.turn === 'left' ? 'links' : 'rechts'} abbiegen`, sub: 'Lenkung loslassen, sobald du gerade in der Straße stehst.' };
+    }
+    if (!e) return null;
+    const L = e.center.length; const arm = ex.dir === 1 ? e.armB : e.armA; const lane = e.lanes.find((q) => q.dir === ex.dir && !q.tram); const gap = (lane ? lane.stop : L) - ex.along - half; const near = 9 + (v * v) / 5;
+    for (const c of e.crossings) { const d = (ex.dir === 1 ? c.s : L - c.s) - c.width / 2 - ex.along - half; if (c.kind === 'zebra' && d > 0 && d < near + 4 && c.users.size) return { key: 'S', text: v > 0.5 ? 'Halten: bremsen' : 'Weiter halten', sub: 'Fußgänger am Zebrastreifen haben Vorrang.' }; }
+    if (gap > -0.5 && gap < near) {
+      if (arm.ctrl === 'signal' && this.traffic!.signals.state(arm) !== 'green') return v > 0.5 ? { key: 'S', text: 'Halten: bremsen', sub: 'Die Ampel ist nicht grün. Vor der Haltelinie stehen bleiben.' } : { key: 'S', text: 'Warten, bis es grün wird', sub: 'Bremse gedrückt halten.' };
+      if (arm.ctrl === 'stop' && !this.stoppedAt(arm, v, gap)) return { key: 'S', text: 'Halten: ganz anhalten', sub: 'Stoppschild: an der Haltelinie auf 0 km/h, dann schauen.' };
+    }
+    if (v * 3.6 > ex.limit + 4) return { key: 'S', text: 'Bremsen', sub: `Hier sind ${ex.limit} km/h erlaubt.` };
+    const lh = navi.laneHint(e, ex.dir, ex.lane); if (lh && gap > 25) return side(lh.startsWith('links') ? -1 : 1, 'Auf die andere Spur wechseln', true);
+    if (g && g.dist < 75) {
+      if (g.turn === 'left' || g.turn === 'right') { const d = g.turn === 'left' ? -1 : 1; const h = side(d, `Gleich ${d < 0 ? 'links' : 'rechts'} abbiegen: ${g.street}`, false); if (h && (h.key === 'Q' || h.key === 'E' || g.dist < 32)) return h; if (v * 3.6 > 28 && g.dist < 30) return { key: 'S', text: 'Abbremsen vor dem Abbiegen', sub: 'Mit 15 bis 20 km/h kommst du gut um die Kurve.' }; }
+      if (g.turn === 'exit' && g.dist < 45) { if (state.blink) return { key: state.blink < 0 ? 'Q' : 'E', text: 'Blinker aus', sub: 'Beim Einfahren in den Kreisverkehr wird nicht geblinkt.' }; if (v * 3.6 > 28) return { key: 'S', text: 'Abbremsen', sub: 'Wer im Kreisverkehr ist, hat Vorfahrt.' }; }
+      if (g.turn === 'arrive' && g.dist < 12 + (v * v) / 4 && this.mission!.to[this.stage] !== 'BAY') return { key: 'S', text: 'Halten: am Ziel anhalten', sub: 'Im blauen Kreis stehen bleiben.' };
+    }
+    if (state.blink && !lh && !(g && g.dist < 90 && g.turn !== 'arrive')) return { key: state.blink < 0 ? 'Q' : 'E', text: 'Blinker ausschalten' };
+    return null;
+  }
+  private stopArm: unknown = null;
+  private stoppedAt(arm: unknown, v: number, gap: number) { if (v < 0.15 && gap < 3) this.stopArm = arm; return this.stopArm === arm; }
+
+  /** What the learner should do next. */
+  hint(): Hint | null {
+    const { car, state, input } = this; const man = car.spec.drive === 'manual'; if (this.mission?.special === 'exam' || !this.opt.hints) return null;
     const v = Math.abs(car.v);
+    if (this.tour >= 0) {
+      const steps = this.tourSteps(); const st = steps[this.tour];
+      if (st && v < 1) { if (st.done && this.time - this.tourT > 0.5) { this.tour++; this.tourT = this.time; this.sound.goodTone(); } return { ...st, step: `${this.tour + (st.done ? 0 : 1)} von ${steps.length}` }; }
+      this.tour = -1; this.ui.toast('info', 'Alle Tasten stehen links', 'Mit Tab blendest du die Übersicht aus und ein.');
+    }
     if (!state.belt) return { key: 'U', text: 'Anschnallen' };
-    if (!car.running) { if (car.cranking > 0) return null; if (man && car.gear !== 0 && !car.autoClutch) return { key: 'Umschalt + T', text: 'Kupplung treten und Motor starten' }; if (!man && car.spec.drive === 'auto' && car.selector !== 'P' && car.selector !== 'N') return { key: 'S + P', text: 'Zum Starten auf P stellen' }; return { key: 'T', text: car.spec.drive === 'ev' ? 'Fahrbereitschaft einschalten' : 'Motor starten' }; }
+    if (!car.running) { if (car.cranking > 0) return null; if (man && car.gear !== 0 && !car.autoClutch) return input.clutch < 0.6 ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Es ist noch ein Gang eingelegt.' } : { key: 'T', text: 'Motor starten', sub: 'Die Kupplung weiter halten.' }; if (!man && car.spec.drive === 'auto' && car.selector !== 'P' && car.selector !== 'N') return car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Danach mit P die Parkstufe einlegen, dann starten.' } : { key: 'P', text: 'Parkstufe einlegen', sub: 'Die Bremse (S) weiter halten.' }; return { key: 'T', text: car.spec.drive === 'ev' ? 'Fahrbereitschaft einschalten' : 'Motor starten' }; }
     if ((this.dark > 0.33 || this.wet > 0.5) && !state.low) return { key: 'B', text: 'Abblendlicht einschalten' };
     if (this.wet > 0.4 && this.wiper === 0) return { key: 'O', text: 'Scheibenwischer einschalten' };
-    if (v > 2) { if (car.handbrake) return { key: 'Leertaste', text: 'Handbremse lösen' }; if (man && !car.autoClutch && car.gear > 0 && car.gear < car.spec.ratios.length && car.rpm > car.spec.redline * 0.62) return { key: `Umschalt + ${car.gear + 1}`, text: `Hochschalten in den ${car.gear + 1}. Gang` }; if (man && car.gear > 1 && car.rpm < 1150 && input.clutch < 0.1) return { key: `Umschalt + ${car.gear - 1}`, text: 'Herunterschalten' }; return null; }
-    if (man) { if (car.gear === 0) return input.clutch < 0.6 && !car.autoClutch ? { key: 'Umschalt', text: 'Kupplung treten und halten' } : { key: '1', text: 'Ersten Gang einlegen' }; if (car.handbrake) return { key: 'Leertaste', text: 'Handbremse lösen' }; if (input.clutch > 0.6) return { key: 'W', text: 'Etwas Gas, dann Umschalt loslassen' }; return this.examiner && this.examiner.time < 60 ? { key: 'W', text: 'Gas geben' } : null; }
-    if (car.selector === 'P' || car.selector === 'N') return { key: 'S + F', text: 'Bremse halten und D einlegen' };
+    if (!man && car.selector === 'R') return v > 0.5 ? { key: 'S', text: 'Halten: bremsen', sub: 'Du fährst rückwärts. Für vorwärts erst anhalten, dann F drücken.' } : { key: 'F', text: 'Wieder vorwärts fahren', sub: 'Rückwärtsgang ist drin. W fährt jetzt rückwärts.' };
+    if (man && car.gear < 0) return v > 0.5 ? { key: 'S', text: 'Halten: bremsen', sub: 'Du fährst rückwärts. Für vorwärts anhalten, Umschalt links halten, dann 1.' } : { key: '1', text: 'Wieder vorwärts fahren', sub: 'Umschalt links halten, 1 drücken. W fährt jetzt rückwärts.' };
+    if (v > 2) { if (car.handbrake) return { key: 'Leertaste', text: 'Handbremse lösen' }; if (man && !car.autoClutch && car.gear > 0 && input.clutch < 0.5 && (car.rpm < 1000 || (car.brake > 0.1 && car.rpm < 1300))) return { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Sonst geht der Motor aus.' }; const r = this.roadHint(); if (r) return r; if (man && !car.autoClutch && car.gear > 0 && car.gear < car.spec.ratios.length && car.rpm > car.spec.redline * 0.62) return { key: String(car.gear + 1), text: `In den ${car.gear + 1}. Gang schalten`, sub: 'Vom Gas, Umschalt links halten, Zahl drücken, Umschalt loslassen.' }; if (man && car.gear > 1 && car.rpm < 1150 && input.clutch < 0.1) return { key: String(car.gear - 1), text: `Zurück in den ${car.gear - 1}. Gang`, sub: 'Umschalt links halten, Zahl drücken, Umschalt loslassen.' }; return null; }
+    { const r = this.roadHint(); if (r && r.key !== 'A' && r.key !== 'D' && this.examiner!.time > 5 && !(man && car.gear === 0 && !r.text.startsWith('W'))) return r; }
+    if (man) { if (car.gear === 0) return input.clutch < 0.6 && !car.autoClutch ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Danach mit 1 den ersten Gang einlegen.' } : { key: '1', text: 'Ersten Gang einlegen', sub: 'Umschalt links dabei weiter halten.' }; if (car.handbrake) return { key: 'Leertaste', text: 'Handbremse lösen' }; if (input.clutch > 0.6) return { key: 'W', text: 'Halten: etwas Gas', sub: 'Dann Umschalt links loslassen, das Auto rollt an.' }; return this.examiner && this.examiner.time < 60 ? { key: 'W', text: 'Gas geben' } : null; }
+    if (car.selector === 'P' || car.selector === 'N') return car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Erst mit getretener Bremse lässt sich ein Gang einlegen.' } : { key: 'F', text: 'Vorwärtsgang D einlegen', sub: 'Die Bremse (S) dabei weiter halten.' };
     if (car.handbrake) return { key: 'Leertaste', text: 'Parkbremse lösen' };
     return this.examiner && this.examiner.time < 40 ? { key: 'W', text: 'Losfahren' } : null;
   }

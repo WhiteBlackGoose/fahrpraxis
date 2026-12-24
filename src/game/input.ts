@@ -6,14 +6,14 @@ export class Input {
   onKey: (code: string) => void = () => {};
   gas = 0; brake = 0; clutch = 0; steer = 0; analog = false;
   mouseYaw = 0; mousePitch = 0; dragging = false; mouseX = 0; mouseSteer = false;
-  enabled = false;
+  enabled = false; /** throttle while W is held */ foot = 0.34;
   private padPrev: boolean[] = [];
   constructor(el: HTMLElement) {
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).closest?.('input,select')) return;
       if (this.enabled && (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Tab'].includes(e.code))) e.preventDefault();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!e.repeat) { this.down.add(e.code); this.onKey(e.code); }
+      if (!e.repeat && e.code !== 'Escape') { this.down.add(e.code); this.onKey(e.code); }
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
     addEventListener('blur', () => this.down.clear());
@@ -26,7 +26,8 @@ export class Input {
   step(dt: number, creep: boolean) {
     if (!this.dragging) { this.mouseYaw = approach(this.mouseYaw, 0, dt * 4); this.mousePitch = approach(this.mousePitch, 0, dt * 3); }
     const g = this.has('KeyW', 'ArrowUp'); const b = this.has('KeyS', 'ArrowDown'); const k = this.has('ShiftLeft', 'KeyZ', 'IntlBackslash');
-    this.gas = g ? Math.min(1, this.gas + dt * (this.gas < 0.45 ? 1.6 : 0.6)) : Math.max(0, this.gas - dt * 5);
+const full = this.has('KeyV'); const goal = full ? 1 : g ? this.foot : 0; // W is a gentle foot, V floors it
+    this.gas = this.gas < goal ? Math.min(goal, this.gas + dt * (full ? 1.6 : 0.55)) : Math.max(goal, this.gas - dt * (goal ? 1.5 : 5));
     this.brake = b ? Math.min(1, Math.max(this.brake, 0.12) + dt * (this.brake < 0.35 ? 1.0 : 1.7)) : Math.max(0, this.brake - dt * 5);
     if (k) this.clutch = Math.min(1, this.clutch + dt * 9);
     else { const p = this.clutch; const rate = p > 0.72 ? 5 : p > 0.22 ? (creep ? 0.42 : 2.2) : 4; this.clutch = Math.max(0, p - rate * dt); }

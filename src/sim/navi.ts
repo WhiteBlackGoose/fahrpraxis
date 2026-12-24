@@ -3,7 +3,7 @@ import { classify, type Arm, type Connector, type Edge, type Network, type Node,
 import { Path, wrap, type P2 } from './path';
 
 export interface Spot { edge: Edge; dir: 1 | -1; s: number /** along driving direction */ }
-interface Leg { edge: Edge; dir: 1 | -1; node: Node; armIn: Arm; armOut: Arm; turn: Turn; exit: number }
+export interface Leg { edge: Edge; dir: 1 | -1; node: Node; armIn: Arm; armOut: Arm; turn: Turn; exit: number }
 export interface Guide { turn: Turn | 'exit' | 'arrive'; exit: number; dist: number; street: string; then?: Turn | 'exit' | 'arrive' }
 
 export function spotPose(s: Spot): { x: number; z: number; a: number } {
@@ -89,6 +89,8 @@ export class Navi {
     } else { rem = Math.max(0, t.s - here); this.guide = { turn: 'arrive', exit: 0, dist: rem, street: t.edge.def.name }; if (rem < 105 && rem > 40 && this.said !== 'ziel') { this.said = 'ziel'; this.onSay('zielnah'); } }
     this.remaining = rem;
   }
+  /** The turn being approached or driven right now. */
+  get current(): Leg | undefined { return this.legs[this.i]; }
   /** Which side to move to when the current lane does not lead to the next turn. */
   laneHint(edge: Edge | null, dir: 1 | -1, lane: number): string {
     const l = this.legs[this.i]; if (!l || !edge || edge !== l.edge || dir !== l.dir || lane < 0) return '';

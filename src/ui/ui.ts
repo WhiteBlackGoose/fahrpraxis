@@ -7,10 +7,10 @@ import type { Entry } from '../sim/examiner';
 import { MISSIONS } from '../sim/missions';
 import { gearText, metres, turnArrow } from './dash';
 
-export interface Settings { car: CarId; colors: Partial<Record<CarId, string>>; lesson: string; best: Record<string, number>; volume: number; voice: number; engine: number; quality: 0 | 1 | 2; autoClutch: boolean; shoulder: boolean; coach: boolean; mouseSteer: boolean; dark: number; wet: number; density: number }
+export interface Settings { car: CarId; colors: Partial<Record<CarId, string>>; lesson: string; best: Record<string, number>; volume: number; voice: number; engine: number; quality: 0 | 1 | 2; autoClutch: boolean; shoulder: boolean; coach: boolean; mouseSteer: boolean; hints: boolean; keys: boolean; dark: number; wet: number; density: number }
 const KEY = 'fahrpraxis';
 export function loadSettings(): Settings {
-  const d: Settings = { car: 'kiebitz', colors: {}, lesson: 'start', best: {}, volume: 0.9, voice: 1, engine: 0.8, quality: 1, autoClutch: false, shoulder: true, coach: true, mouseSteer: false, dark: 0, wet: 0, density: 1 };
+  const d: Settings = { car: 'kiebitz', colors: {}, lesson: 'start', best: {}, volume: 0.9, voice: 1, engine: 0.8, quality: 1, autoClutch: false, shoulder: true, coach: true, mouseSteer: false, hints: true, keys: true, dark: 0, wet: 0, density: 1 };
   try { Object.assign(d, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* private mode or damaged data: defaults */ }
   if (!CARS.some((c) => c.id === d.car)) d.car = 'kiebitz'; if (!MISSIONS.some((m) => m.id === d.lesson)) d.lesson = 'start';
   return d;
@@ -20,17 +20,17 @@ const euro = (n: number) => `${n} €`; const time = (s: number) => `${Math.floo
 const pts = (n: number) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
 
 const HELP = `<h2>Steuerung</h2><div class="keys"><div><h3>Fahren</h3>
-<p>Gas <kbd>W</kbd></p><p>Bremse <kbd>S</kbd></p><p>Lenken <span><kbd>A</kbd> <kbd>D</kbd></span></p><p>Motor an/aus <kbd>T</kbd></p><p>Gurt <kbd>U</kbd></p><p>Handbremse <kbd>Leertaste</kbd></p><p>Hupe <kbd>H</kbd></p>
+<p>Gas (sanft) <kbd>W</kbd></p><p>Vollgas <kbd>V</kbd></p><p>Bremse <kbd>S</kbd></p><p>Lenken <span><kbd>A</kbd> <kbd>D</kbd></span></p><p>Motor an/aus <kbd>T</kbd></p><p>Gurt <kbd>U</kbd></p><p>Handbremse <kbd>Leertaste</kbd></p><p>Hupe <kbd>H</kbd></p>
 <h3>Schaltwagen</h3><p>Kupplung treten <kbd>Umschalt links</kbd></p><p>Gang wählen <span><kbd>1</kbd> bis <kbd>6</kbd></span></p><p>Leerlauf <kbd>N</kbd></p><p>Rückwärtsgang <kbd>R</kbd></p><p>Hoch / runter <span><kbd>Bild↑</kbd> <kbd>Bild↓</kbd></span></p>
 <h3>Automatik und Elektro</h3><p>Vorwärts (D) <kbd>F</kbd></p><p>Rückwärts <kbd>R</kbd></p><p>Neutral <kbd>N</kbd></p><p>Parken <kbd>P</kbd></p></div><div>
 <h3>Umsehen</h3><p>Links / rechts (Schulterblick) <span><kbd>J</kbd> <kbd>L</kbd></span></p><p>Innenspiegel <kbd>I</kbd></p><p>Nach hinten <kbd>K</kbd></p><p>Frei umsehen <kbd>Maus ziehen</kbd></p><p>Außenkamera <kbd>C</kbd></p>
 <h3>Licht und Sicht</h3><p>Blinker links / rechts <span><kbd>Q</kbd> <kbd>E</kbd></span></p><p>Warnblinker <kbd>X</kbd></p><p>Abblendlicht <kbd>B</kbd></p><p>Fernlicht <kbd>G</kbd></p><p>Scheibenwischer <kbd>O</kbd></p>
-<h3>Sonstiges</h3><p>Navi-Zoom <kbd>M</kbd></p><p>Zurück auf die Straße <kbd>Rücktaste</kbd></p><p>Pause <kbd>Esc</kbd></p></div></div>
+<h3>Sonstiges</h3><p>Navi-Zoom <kbd>M</kbd></p><p>Zurück auf die Straße <kbd>Rücktaste</kbd></p><p>Tastenübersicht <kbd>Tab</kbd></p><p>Pause <kbd>Esc</kbd></p></div></div>
 <h3 style="margin-top:1rem">Anfahren mit Kupplung</h3><p style="line-height:1.4">Umschalt halten, <kbd>1</kbd> drücken, Handbremse lösen, etwas Gas geben und Umschalt loslassen. Der Fuß geht am Schleifpunkt von allein langsamer hoch. Zum Schalten: Gas weg, Umschalt halten, nächster Gang, loslassen. Ein Gamepad funktioniert auch.</p>`;
 
 export class UI implements GameUI {
   game!: Game;
-  private menu: HTMLElement; private hud: HTMLElement; private toasts!: HTMLElement; private faultEls = new Map<Entry, HTMLElement>(); private signs = new Map<string, string>(); private lastGuide = ''; private lastHint = ''; private lastLimit = -1; private dlg: HTMLDialogElement;
+  private menu: HTMLElement; private hud: HTMLElement; private toasts!: HTMLElement; private faultEls = new Map<Entry, HTMLElement>(); private signs = new Map<string, string>(); private lastGuide = ''; private lastHint = ''; private lastLimit = -1; private hintAt = 0; private dlg: HTMLDialogElement;
   private detail!: HTMLElement; private garage!: HTMLElement; private list!: HTMLElement;
   constructor(root: HTMLElement, public set: Settings, private sound: Sound) {
     this.menu = el('<main class="menu" hidden></main>'); this.hud = el('<div class="hud" hidden></div>'); this.dlg = el<HTMLDialogElement>('<dialog></dialog>'); root.append(this.menu, this.hud, this.dlg);
@@ -38,17 +38,18 @@ export class UI implements GameUI {
     root.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) this.sound.click(); });
   }
   private back: () => void = () => this.dlg.close();
+  escape() { if (this.dlg.open) this.back(); else this.pause(); }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.set)); } catch { /* storage unavailable */ } }
   sign(id: SignId) { let s = this.signs.get(id); if (!s) { s = signImage(id, 128); this.signs.set(id, s); } return s; }
-  apply() { const { set, game } = this; Object.assign(game.opt, { shoulder: set.shoulder, autoClutch: set.autoClutch, coach: set.coach, mouseSteer: set.mouseSteer, dark: set.dark, wet: set.wet, density: set.density }); game.input.mouseSteer = set.mouseSteer; if (game.opt.quality !== set.quality) { game.opt.quality = set.quality; game.resize(); } this.sound.setMix({ master: set.volume, voice: set.voice, engine: set.engine, world: set.engine }); this.save(); }
+  apply() { const { set, game } = this; Object.assign(game.opt, { shoulder: set.shoulder, autoClutch: set.autoClutch, coach: set.coach, mouseSteer: set.mouseSteer, hints: set.hints, dark: set.dark, wet: set.wet, density: set.density }); game.input.mouseSteer = set.mouseSteer; if (game.opt.quality !== set.quality) { game.opt.quality = set.quality; game.resize(); } this.sound.setMix({ master: set.volume, voice: set.voice, engine: set.engine, world: set.engine }); this.save(); }
 
   // ------------------------------------------------------------ menu
   build() {
     this.menu.append(el('<header><h1 class="ort"><b>Fahrpraxis</b><span>Stadt Gänsefurt</span></h1><div><button class="btn" data-a="help">Steuerung</button><button class="btn" data-a="set">Einstellungen</button></div></header>'));
     this.list = el('<nav class="lessons panel" aria-label="Lektionen"></nav>'); this.garage = el('<section class="garage panel" aria-label="Auto wählen"></section>'); this.detail = el('<section class="detail panel"></section>'); this.menu.append(this.list, this.garage, this.detail);
     this.menu.querySelector('[data-a=help]')!.addEventListener('click', () => this.open(HELP)); this.menu.querySelector('[data-a=set]')!.addEventListener('click', () => this.settings());
-    this.hud.innerHTML = '<div class="where"><img alt="" hidden><div><b></b><span></span></div></div><div class="guide" hidden><canvas width="104" height="104"></canvas><div><b></b><span></span></div></div><div class="hint" hidden><kbd></kbd><span></span></div><div class="big" hidden></div><div class="toasts" role="status"></div><div class="feet"></div><div class="speed" hidden><span></span><small>km/h</small></div><div class="tools"><button class="btn">Pause (Esc)</button></div>';
-    this.toasts = this.hud.querySelector('.toasts')!; this.hud.querySelector('.tools button')!.addEventListener('click', () => this.pause());
+    this.hud.innerHTML = '<div class="where"><img alt="" hidden><div><b></b><span></span></div></div><div class="guide" hidden><canvas width="104" height="104"></canvas><div><b></b><span></span></div></div><div class="hint" hidden><kbd></kbd><div><b></b><span></span></div><em></em></div><aside class="keymap" aria-label="Tasten"></aside><div class="big" hidden></div><div class="toasts" role="status"></div><div class="feet"></div><div class="speed" hidden><span></span><small>km/h</small></div><div class="tools"><button class="btn" data-a="keys">Tasten (Tab)</button><button class="btn" data-a="pause">Pause (Esc)</button></div>';
+    this.toasts = this.hud.querySelector('.toasts')!; this.hud.querySelector('[data-a=keys]')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.toggleKeys(); }); this.hud.querySelector('[data-a=pause]')!.addEventListener('click', () => this.pause());
   }
   showMenu() { this.hud.hidden = true; this.menu.hidden = false; if (this.dlg.open) this.dlg.close(); this.renderList(); this.renderGarage(); this.renderDetail(); }
   private renderList() {
@@ -73,18 +74,35 @@ export class UI implements GameUI {
   start() {
     void this.sound.start().catch(() => { /* no audio device: play silently */ }); this.apply(); this.sound.hush(); (document.activeElement as HTMLElement | null)?.blur(); this.menu.hidden = true; if (this.dlg.open) this.dlg.close(); this.hud.hidden = false; this.toasts.replaceChildren(); this.faultEls.clear(); this.lastGuide = this.lastHint = ''; this.lastLimit = -1;
     const m = MISSIONS.find((q) => q.id === this.set.lesson)!; const man = this.game.car.spec.drive === 'manual'; const auto = this.game.car.spec.drive === 'auto';
-    this.hud.querySelector('.feet')!.innerHTML = `<div class="g"><span></span><small>${man ? 'Gang' : 'Stufe'}</small></div>${man ? '<div class="c"><i><em></em></i>Kuppl.</div>' : ''}<div class="b"><i><em></em></i>Bremse</div><div class="a"><i><em></em></i>${auto || man ? 'Gas' : 'Strom'}</div>`;
-    this.game.begin(m);
+    this.hud.querySelector('.feet')!.innerHTML = `<div class="g"><span></span>${man ? '<small>Gang</small>' : '<small><kbd>F</kbd> vor<br><kbd>R</kbd> zurück</small>'}</div>${man ? '<div class="c"><i><em></em></i>Kuppl.<br><kbd>Umschalt</kbd></div>' : ''}<div class="b"><i><em></em></i>Bremse<br><kbd>S</kbd></div><div class="a"><i><em></em></i>${auto || man ? 'Gas' : 'Strom'}<br><kbd>W</kbd></div>`;
+    this.buildKeys(); this.game.begin(m);
   }
+
+  /** Key overview beside the road; caps light up while pressed. */
+  private caps: [HTMLElement, string[]][] = [];
+  private buildKeys() {
+    const man = this.game.car.spec.drive === 'manual'; const S = 'ShiftLeft';
+    const rows: ([string, [string, ...string[]][]] | string)[] = [
+      'Fahren', ['Gas', [['W', 'KeyW', 'ArrowUp']]], ['Vollgas', [['V', 'KeyV']]], ['Bremse', [['S', 'KeyS', 'ArrowDown']]], ['Lenken', [['A', 'KeyA', 'ArrowLeft'], ['D', 'KeyD', 'ArrowRight']]],
+      ...(man ? [['Kupplung', [['Umschalt', S]]], ['Gänge', [['1', 'Digit1'], ['bis', ''], [String(this.game.car.spec.ratios.length), 'Digit5', 'Digit6']]], ['Leerlauf, rückwärts', [['N', 'KeyN'], ['R', 'KeyR']]]] as [string, [string, ...string[]][]][] : [['Vorwärts (D)', [['F', 'KeyF']]], ['Rückwärts (R)', [['R', 'KeyR']]], ['Parken, neutral', [['P', 'KeyP'], ['N', 'KeyN']]]] as [string, [string, ...string[]][]][]),
+      ['Handbremse', [['Leer', 'Space']]], ['Motor, Gurt', [['T', 'KeyT'], ['U', 'KeyU']]],
+      'Schauen (halten)', ['Links, rechts', [['J', 'KeyJ'], ['L', 'KeyL']]], ['Innenspiegel', [['I', 'KeyI']]], ['Nach hinten', [['K', 'KeyK']]],
+      'Signale', ['Blinker links, rechts', [['Q', 'KeyQ'], ['E', 'KeyE']]], ['Licht, Fernlicht', [['B', 'KeyB'], ['G', 'KeyG']]], ['Wischer, Hupe', [['O', 'KeyO'], ['H', 'KeyH']]],
+    ];
+    const box = this.hud.querySelector<HTMLElement>('.keymap')!; box.replaceChildren(); this.caps = [];
+    for (const r of rows) { if (typeof r === 'string') { box.append(el(`<h3>${r}</h3>`)); continue; } const p = el(`<p><span>${r[0]}</span><i></i></p>`); for (const [t, ...codes] of r[1]) { const k = el(codes[0] ? `<kbd>${t}</kbd>` : `<small>${t}</small>`); p.lastElementChild!.append(k); this.caps.push([k, codes]); } box.append(p); }
+    box.hidden = !this.set.keys;
+  }
+  toggleKeys() { this.set.keys = !this.set.keys; this.hud.querySelector<HTMLElement>('.keymap')!.hidden = !this.set.keys; this.save(); }
 
   // ------------------------------------------------------------ dialogs
   open(html: string, onBack?: () => void) { this.dlg.innerHTML = html + '<div class="foot"><button class="btn" data-a="close">Schließen</button></div>'; this.back = onBack ?? (() => this.dlg.close()); this.dlg.querySelector('[data-a=close]')!.addEventListener('click', () => this.back()); if (!this.dlg.open) this.dlg.showModal(); this.dlg.scrollTop = 0; }
   settings(onBack?: () => void) {
     this.open('<h2>Einstellungen</h2><div class="list"></div>', onBack); const l = this.dlg.querySelector('.list')!; const { set } = this;
     const range = (t: string, k: 'volume' | 'voice' | 'engine') => { const r = el(`<label class="row"><span>${t}</span><input type="range" min="0" max="1" step="0.05" value="${set[k]}"></label>`); r.querySelector('input')!.addEventListener('input', (e) => { set[k] = Number((e.target as HTMLInputElement).value); this.apply(); }); return r; };
-    const check = (t: string, s: string, k: 'autoClutch' | 'shoulder' | 'coach' | 'mouseSteer') => { const r = el(`<label class="row"><span>${t}<small>${s}</small></span><input type="checkbox" ${set[k] ? 'checked' : ''}></label>`); r.querySelector('input')!.addEventListener('change', (e) => { set[k] = (e.target as HTMLInputElement).checked; this.apply(); }); return r; };
+    const check = (t: string, s: string, k: 'autoClutch' | 'shoulder' | 'coach' | 'mouseSteer' | 'hints') => { const r = el(`<label class="row"><span>${t}<small>${s}</small></span><input type="checkbox" ${set[k] ? 'checked' : ''}></label>`); r.querySelector('input')!.addEventListener('change', (e) => { set[k] = (e.target as HTMLInputElement).checked; this.apply(); }); return r; };
     l.append(range('Gesamtlautstärke', 'volume'), range('Motor und Umgebung', 'engine'), range('Navi und Fahrlehrer', 'voice'), this.choice('Grafik', [['Schnell', 0], ['Normal', 1], ['Schön', 2]], 'quality'),
-      check('Fahrlehrer spricht', 'Erklärt Fehler und gibt Tipps', 'coach'), check('Schulterblick prüfen', 'Vor Abbiegen und Spurwechsel mit J oder L zur Seite schauen', 'shoulder'), check('Kupplungshilfe', 'Schaltwagen: Gänge selbst wählen, die Kupplung tritt sich von allein', 'autoClutch'), check('Lenken mit der Maus', 'Mausposition links oder rechts der Mitte lenkt', 'mouseSteer'));
+      check('Tasten-Hinweise', 'Zeigt rechtzeitig, welche Taste du brauchst, und die Einführung in der ersten Lektion', 'hints'), check('Fahrlehrer spricht', 'Erklärt Fehler und gibt Tipps', 'coach'), check('Schulterblick prüfen', 'Vor Abbiegen und Spurwechsel mit J oder L zur Seite schauen', 'shoulder'), check('Kupplungshilfe', 'Schaltwagen: Gänge selbst wählen, die Kupplung tritt sich von allein', 'autoClutch'), check('Lenken mit der Maus', 'Mausposition links oder rechts der Mitte lenkt', 'mouseSteer'));
   }
   pause() {
     const g = this.game; if (g.mode !== 'drive') return; g.mode = 'pause'; g.input.enabled = false; g.input.reset(); void this.sound.ctx?.suspend();
@@ -123,6 +141,8 @@ export class UI implements GameUI {
     if ($('.where b').textContent !== t1) $('.where b').textContent = t1; if ($('.where span').textContent !== t2) $('.where span').textContent = t2;
     const gd = g.navi?.guide ?? null; $('.guide').hidden = !gd;
     if (gd) { const lh = g.navi!.laneHint(g.examiner.junction ? null : g.examiner.edge, g.examiner.dir, g.examiner.lane); const a = metres(gd.dist); const b = lh ? lh[0].toUpperCase() + lh.slice(1) : gd.turn === 'arrive' ? `Ziel: ${place}` : gd.turn === 'exit' ? `${gd.exit}. Ausfahrt, ${gd.street}` : gd.street; const k = gd.turn + gd.exit + a + b; if (k !== this.lastGuide) { this.lastGuide = k; $('.guide b').textContent = a; $('.guide span').textContent = b; const c = $<HTMLCanvasElement>('.guide canvas').getContext('2d')!; c.clearRect(0, 0, 104, 104); turnArrow(c, 52, 52, 100, gd.turn, gd.exit); } }
-    const h = g.mode === 'drive' ? g.hint() : null; const hk = h ? h.key + h.text : ''; if (hk !== this.lastHint) { this.lastHint = hk; $('.hint').hidden = !h; if (h) { $('.hint kbd').textContent = h.key; $('.hint span').textContent = h.text; } }
+for (const [k, codes] of this.caps) k.classList.toggle('on', codes.some((c) => g.input.down.has(c)));
+    const h = g.mode === 'drive' ? g.hint() : null; const hk = h ? [h.key, h.text, h.sub, h.step].join('|') : ''; const now = performance.now();
+    if (hk !== this.lastHint && (now - this.hintAt > 120 || !this.lastHint)) { this.lastHint = hk; this.hintAt = now; $('.hint').hidden = !h; if (h) { $('.hint kbd').textContent = h.key; $('.hint b').textContent = h.text; $('.hint span').textContent = h.sub ?? ''; $('.hint em').textContent = h.step ? `${h.step} · Enter überspringt` : ''; } }
   }
 }

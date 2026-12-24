@@ -17,7 +17,8 @@ Die Bußgelder sind gerundete Richtwerte. Das Spiel ersetzt keine Fahrschule.
 
 | Taste | Funktion |
 | --- | --- |
-| W / S / A / D oder Pfeile | Gas, Bremse, Lenken |
+| W / S / A / D oder Pfeile | Gas (etwa ein Drittel), Bremse, Lenken |
+| V | Vollgas |
 | Umschalt links | Kupplung |
 | 1 bis 6, N, R | Gänge, Leerlauf, rückwärts |
 | F, R, N, P | Automatik und Elektro: D, R, N, P |
@@ -25,7 +26,7 @@ Die Bußgelder sind gerundete Richtwerte. Das Spiel ersetzt keine Fahrschule.
 | Q / E, X | Blinker, Warnblinker |
 | B, G, O | Abblendlicht, Fernlicht, Wischer |
 | J / L, I, K, Maus ziehen | links/rechts, Innenspiegel, hinten, frei umsehen |
-| C, M, H, Esc | Außenkamera, Navi-Zoom, Hupe, Pause |
+| C, M, H, Tab, Esc | Außenkamera, Navi-Zoom, Hupe, Tastenübersicht, Pause |
 
 Ein Gamepad funktioniert auch. In den Einstellungen gibt es eine Kupplungshilfe.
 

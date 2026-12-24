@@ -11,7 +11,7 @@ interface Voice3 { gain: GainNode; pan: PannerNode; filter: BiquadFilterNode; os
 export class Sound {
   ctx: AudioContext | null = null;
   mix: Mix = { master: 0.9, engine: 0.8, world: 0.8, voice: 1 };
-  private out!: GainNode; private eng!: GainNode; private world!: GainNode; private fx!: GainNode; private voice!: GainNode;
+  private out!: GainNode; private eng!: GainNode; private world!: GainNode; private fx!: GainNode; private voice!: GainNode; /** relay clicks: past the compressor, so the engine cannot mask them */ private relay!: GainNode;
   private noise!: AudioBuffer;
   private engine: AudioWorkletNode | null = null; private engFilter: BiquadFilterNode | null = null;
   private loops: Record<string, Loop> = {};
@@ -29,7 +29,7 @@ export class Sound {
     const c = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(c.destination);
     const g = (v: number, to: AudioNode) => { const n = c.createGain(); n.gain.value = v; n.connect(to); return n; };
-    this.out = g(this.mix.master, comp); this.eng = g(this.mix.engine, this.out); this.world = g(this.mix.world, this.out); this.fx = g(0.8, this.out); this.voice = g(this.mix.voice, this.out);
+    this.out = g(this.mix.master, comp); this.eng = g(this.mix.engine, this.out); this.world = g(this.mix.world, this.out); this.fx = g(0.8, this.out); this.voice = g(this.mix.voice, this.out); this.relay = g(this.mix.master * 1.8, c.destination);
     const n = c.sampleRate * 3; this.noise = c.createBuffer(1, n, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     const loop = (name: string, type: BiquadFilterType, f: number, q: number, to: AudioNode) => { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; s.loopStart = Math.random(); const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const gn = g(0, to); s.connect(fl).connect(gn); s.start(0, Math.random() * 2); this.loops[name] = { gain: gn, filter: fl }; };
     loop('tyre', 'lowpass', 220, 0.6, this.eng); loop('wind', 'bandpass', 600, 0.4, this.eng); loop('rain', 'highpass', 1800, 0.3, this.world); loop('rainroof', 'bandpass', 420, 0.8, this.world); loop('spray', 'bandpass', 2600, 0.5, this.eng); loop('city', 'lowpass', 260, 0.4, this.world); loop('skid', 'bandpass', 950, 7, this.eng); loop('brake', 'bandpass', 2300, 14, this.eng); loop('rumble', 'lowpass', 90, 1, this.eng);
@@ -46,7 +46,7 @@ export class Sound {
     for (const k of ['c_hallo', 'n_start']) void this.load(k);
   }
 
-  setMix(m: Partial<Mix>) { Object.assign(this.mix, m); if (!this.ctx) return; this.out.gain.value = this.mix.master; this.eng.gain.value = this.mix.engine; this.world.gain.value = this.mix.world; this.voice.gain.value = this.mix.voice; }
+  setMix(m: Partial<Mix>) { Object.assign(this.mix, m); if (!this.ctx) return; this.out.gain.value = this.mix.master; this.relay.gain.value = this.mix.master * 1.8; this.eng.gain.value = this.mix.engine; this.world.gain.value = this.mix.world; this.voice.gain.value = this.mix.voice; }
 
   setCar(spec: CarSpec) {
     this.spec = spec;
@@ -94,7 +94,8 @@ export class Sound {
   // ------------------------------------------------------------ one-shots
   private tone(f0: number, f1: number, dur: number, vol: number, type: OscillatorType = 'sine', at = 0, to: AudioNode = this.fx) { const c = this.ctx; if (!c) return; const t = c.currentTime + at; const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur); const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(to); o.start(t); o.stop(t + dur + 0.02); }
   private burst(f: number, q: number, dur: number, vol: number, at = 0, type: BiquadFilterType = 'bandpass', to: AudioNode = this.fx) { const c = this.ctx; if (!c) return; const t = c.currentTime + at; const s = c.createBufferSource(); s.buffer = this.noise; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(fl).connect(g).connect(to); s.start(t, Math.random() * 2); s.stop(t + dur + 0.02); }
-  tick(on: boolean) { this.burst(on ? 2700 : 1900, 5, 0.022, 0.5); this.tone(on ? 1250 : 880, on ? 900 : 640, 0.018, 0.12, 'triangle'); }
+  /** Indicator relay: a high "tick" when the lamp lights, a lower "tock" when it goes out. */
+  tick(on: boolean) { const to = this.relay; this.burst(on ? 2400 : 1600, 2.5, 0.05, 1.5, 0, 'bandpass', to); this.tone(on ? 1150 : 760, on ? 850 : 560, 0.045, 0.34, 'triangle', 0, to); this.tone(on ? 330 : 250, 180, 0.04, 0.22, 'sine', 0, to); }
   gear(sport: boolean) { this.burst(320, 1.4, 0.07, 0.9); this.tone(150, 70, 0.08, 0.5, 'triangle'); this.burst(1700, 3, 0.03, sport ? 0.5 : 0.25, 0.055); this.tone(sport ? 260 : 190, 90, 0.06, 0.4, 'triangle', 0.06); }
   clutch(down: boolean) { this.burst(down ? 260 : 340, 1, down ? 0.09 : 0.06, 0.22); if (!down) this.tone(95, 60, 0.05, 0.12); }
   grind() { const c = this.ctx; if (!c) return; for (let i = 0; i < 16; i++) { this.burst(1500 + (i % 3) * 420, 7, 0.03, 0.75, i * 0.028); this.tone(210 + (i % 2) * 40, 160, 0.026, 0.2, 'sawtooth', i * 0.028); } }
