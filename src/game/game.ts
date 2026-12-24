@@ -16,6 +16,7 @@ import { drawCluster, drawNavi } from '../ui/dash';
 import type { Sound } from '../audio/sound';
 import type { Bay, Network } from '../world/network';
 import { overlap, type Box2, type Town } from '../world/town';
+import { ClutchLesson } from './clutch';
 import type { Input } from './input';
 
 export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; hints: boolean; dark: number; wet: number; density: number }
@@ -36,6 +37,7 @@ export class Game {
   view: 'inside' | 'outside' = 'inside';
   wiper = 0; zoom = 1; time = 0; dark = 0; wet = 0; stage = 0; fps = 60; parkBay: Bay | null = null;
   /** current step of the guided introduction, -1 = off */ tour = -1; private tourT = 0;
+  clutch: ClutchLesson | null = null;
   parked: ParkedCar[] = []; note = '';
   private lookYaw = 0; private lookPitch = 0; private fov = 68; private bob = { x: 0, z: 0, vx: 0, vz: 0 };
   private clusterC = document.createElement('canvas'); private screenC = document.createElement('canvas'); private clusterT!: THREE.CanvasTexture; private screenT!: THREE.CanvasTexture;
@@ -115,13 +117,14 @@ export class Game {
     Object.assign(this.player, { x: p.x, z: p.z, a: p.a, v: 0, length: this.car.spec.length, width: this.car.spec.width, blink: 0 });
     this.traffic = new Traffic(this.net, { cars: Math.round(m.cars * dens), bikes: Math.round(m.bikes * dens), people: Math.round(m.people * Math.min(1, dens + 0.2)), trams: m.trams, seed: Math.floor(Math.random() * 1e6) }, this.player);
     this.examiner = new Examiner(this.net, this.traffic, this.car, this.state, { shoulder: this.opt.shoulder, dark, wet });
+    this.clutch = m.special === 'clutch' ? new ClutchLesson(() => this.state.belt, (id) => { if (this.opt.coach) this.sound.say(id, true); }, () => this.sound.goodTone()) : null; this.examiner.muted = !!this.clutch; if (this.clutch) this.car.autoClutch = false;
     this.examiner.onFault = (e) => { this.ui.fault(e); const heavy = e.points >= 8; this.sound.faultTone(heavy); if (this.opt.coach && (m.special !== 'exam' || heavy)) this.sound.say('f_' + e.id, heavy); };
     this.examiner.onUpdate = (e) => this.ui.updateFault(e);
     this.examiner.onGood = (t) => { this.ui.toast('good', t); this.sound.goodTone(); };
     this.navi = new Navi(this.net); this.navi.onSay = (k) => this.sound.say('n_' + k);
     this.spec = { t: 0, step: 0, n: 0, from: 0, react: 0, dists: [], kid: null, bx: 0, bz: 0, ba: 0 };
     this.mode = 'drive'; this.input.enabled = true;
-    if (this.opt.coach) this.sound.say(m.special === 'exam' ? 'c_pruefung' : m.special === 'brake' ? 'c_beschleunigen' : 'c_hallo');
+    if (this.opt.coach && !this.clutch) this.sound.say(m.special === 'exam' ? 'c_pruefung' : m.special === 'brake' ? 'c_beschleunigen' : 'c_hallo');
     this.nextTarget();
   }
 
@@ -210,10 +213,20 @@ export class Game {
     }
     if (!e) return null;
     const L = e.center.length; const arm = ex.dir === 1 ? e.armB : e.armA; const lane = e.lanes.find((q) => q.dir === ex.dir && !q.tram); const gap = (lane ? lane.stop : L) - ex.along - half; const near = 9 + (v * v) / 5;
-    for (const c of e.crossings) { const d = (ex.dir === 1 ? c.s : L - c.s) - c.width / 2 - ex.along - half; if (c.kind === 'zebra' && d > 0 && d < near + 4 && c.users.size) return { key: 'S', text: v > 0.5 ? 'Halten: bremsen' : 'Weiter halten', sub: 'Fußgänger am Zebrastreifen haben Vorrang.' }; }
+    for (const c of e.crossings) { const d = (ex.dir === 1 ? c.s : L - c.s) - c.width / 2 - ex.along - half; if (c.kind === 'zebra' && d > 0 && d < near + 4 && [...c.users].some((u) => u.state === 'cross' || u.wait > 0.3)) return { key: 'S', text: v > 0.5 ? 'Halten: bremsen' : 'Weiter halten', sub: 'Fußgänger am Zebrastreifen haben Vorrang.' }; }
     if (gap > -0.5 && gap < near) {
       if (arm.ctrl === 'signal' && this.traffic!.signals.state(arm) !== 'green') return v > 0.5 ? { key: 'S', text: 'Halten: bremsen', sub: 'Die Ampel ist nicht grün. Vor der Haltelinie stehen bleiben.' } : { key: 'S', text: 'Warten, bis es grün wird', sub: 'Bremse gedrückt halten.' };
       if (arm.ctrl === 'stop' && !this.stoppedAt(arm, v, gap)) return { key: 'S', text: 'Halten: ganz anhalten', sub: 'Stoppschild: an der Haltelinie auf 0 km/h, dann schauen.' };
+    }
+    const gate = ex.dir === 1 ? this.traffic!.gateFor(e) : undefined;
+    if (gate) {
+      const d = gate.s0 - ex.along - half; if (d > -1 && d < 32) {
+        const queue = this.traffic!.vehicles.some((o) => o.lane?.edge === e && o.lane.dir === 1 && o.s > ex.along && o.s < gate.s0 + 4);
+        if (queue) return { key: 'S', text: 'Hinter der Schlange warten', sub: 'Baustelle: Es passt nur eine Seite durch. Gleich seid ihr dran.' };
+        if (gate.oncoming) return { key: 'S', text: v > 0.5 ? 'Halten: vor der Baustelle anhalten' : 'Warten', sub: 'Der Gegenverkehr hat hier Vorrang.' };
+        return { key: 'A', text: 'Frei: links am Bagger vorbei', sub: 'Langsam über die linke Seite fahren, danach mit D zurück nach rechts.' };
+      }
+      if (ex.along + half > gate.s0 && ex.along < gate.s1) return { key: 'W', text: 'Links an der Baustelle vorbei', sub: 'Danach mit D wieder auf die rechte Seite.' };
     }
     if (v * 3.6 > ex.limit + 4) return { key: 'S', text: 'Bremsen', sub: `Hier sind ${ex.limit} km/h erlaubt.` };
     const lh = navi.laneHint(e, ex.dir, ex.lane); if (lh && gap > 25) return side(lh.startsWith('links') ? -1 : 1, 'Auf die andere Spur wechseln', true);
@@ -230,7 +243,7 @@ export class Game {
 
   /** What the learner should do next. */
   hint(): Hint | null {
-    const { car, state, input } = this; const man = car.spec.drive === 'manual'; if (this.mission?.special === 'exam' || !this.opt.hints) return null;
+    const { car, state, input } = this; const man = car.spec.drive === 'manual'; if (this.clutch) return this.clutch.hint(car, input); if (this.mission?.special === 'exam' || !this.opt.hints) return null;
     const v = Math.abs(car.v);
     if (this.tour >= 0) {
       const steps = this.tourSteps(); const st = steps[this.tour];
@@ -262,13 +275,13 @@ export class Game {
     const { car, input, state, sound } = this; const traffic = this.traffic!; const ex = this.examiner!;
     input.step(dt, Math.abs(car.gear) === 1 && Math.abs(car.v) < 2.5);
     const px = car.x; const pz = car.z; const pa = car.a; const clutchWas = car.clutchPedal; const done = this.mode === 'done';
-    car.events.length = 0; car.autoClutch = this.opt.autoClutch;
-    car.step(dt, { gas: done ? 0 : input.gas, brake: done ? 0.6 : input.brake, clutch: done ? 1 : input.clutch, steer: done ? 0 : input.steer, analogSteer: input.analog });
+    car.autoClutch = this.opt.autoClutch && !this.clutch;
+    car.step(dt, { gas: done ? 0 : input.gas, brake: done ? 0.6 : input.brake, clutch: done ? 1 : input.clutch, steer: done || this.clutch ? 0 : input.steer, analogSteer: input.analog });
     if (car.spec.drive === 'manual') { if (clutchWas < 0.5 && car.clutchPedal >= 0.5) sound.clutch(true); if (clutchWas > 0.15 && car.clutchPedal <= 0.15) sound.clutch(false); }
     this.collide(px, pz, pa, dt);
     Object.assign(this.player, { x: car.x, z: car.z, a: car.a, v: car.v, blink: state.hazard ? 0 : state.blink });
     traffic.step(Math.min(dt, 0.05));
-    if (!done) { ex.step(dt); this.navi!.step(dt, ex.edge && !ex.junction ? ex.edge : ex.edge, ex.dir, ex.along, !!ex.junction || !this.net.locate(car.x, car.z, 8)); this.progress(dt); }
+    if (!done) { ex.step(dt); this.navi!.step(dt, ex.edge && !ex.junction ? ex.edge : ex.edge, ex.dir, ex.along, !!ex.junction || !this.net.locate(car.x, car.z, 8)); if (this.clutch) this.practise(dt, car.events.includes('stall'), car.events.includes('grind')); this.progress(dt); }
     for (const e of car.events) switch (e) {
       case 'stall': sound.stall(); this.jolt = 1; break; case 'grind': sound.grind(); break; case 'shift': sound.gear(car.spec.id === 'falke'); break; case 'clunk': sound.selector(); break; case 'autoshift': sound.autoshift(); break;
       case 'start': if (car.spec.drive === 'ev') sound.evStart(); break; case 'stop': if (car.spec.drive === 'ev') sound.evStop(); else sound.engineOff(); break; case 'startfail': this.ui.toast('info', 'Motor startet nur in P oder N'); break; case 'handbrake': sound.handbrake(car.handbrake, car.spec.drive !== 'manual'); break;
@@ -331,6 +344,16 @@ export class Game {
     }
   }
 
+  /** The clutch lesson runs on one straight street that starts over near its end. */
+  private practise(dt: number, stalled: boolean, grind: boolean) {
+    const { car, clutch } = this; const s = parseSpot(this.net, this.mission!.from); const c = s.edge.center; const k = c.project(car.x, car.z); const along = s.dir === 1 ? k.s : c.length - k.s; const p = spotPose(s);
+    if (along > c.length - 30 || Math.abs(k.lat) > s.edge.hw + 0.5 || Math.cos(p.a - car.a) < 0.5) { const straight = along > c.length - 30; car.x = p.x; car.z = p.z; car.a = p.a; car.steer = 0; if (!straight) car.v = 0; this.examiner!.edge = null; this.examiner!.junction = null; }
+    // the car keeps its lane by itself, so that hands and head are free for the pedals
+    const here = spotPose({ ...s, s: clamp(s.dir === 1 ? c.project(car.x, car.z).s : c.length - c.project(car.x, car.z).s, 1, c.length - 1) }); const q = Math.min(1, dt * 3) * Math.min(1, Math.abs(car.v)); car.a += wrap(here.a - car.a) * q; car.x += (here.x - car.x) * q; car.z += (here.z - car.z) * q;
+    clutch!.step(dt, car, this.input, stalled, grind);
+    if (clutch!.finished) { this.note = clutch!.stalls ? `Abgewürgt: ${clutch!.stalls}-mal. Mit jeder Übung wird es weniger.` : 'Kein einziges Mal abgewürgt. Stark!'; this.end(true, 'Du kannst jetzt schalten'); }
+  }
+
   private brakeDrill(_dt: number) {
     const s = this.spec; const { car } = this; const kmh = car.v * 3.6;
     if (s.step === 0) { if (kmh > 45) { s.step = 1; s.t = -0.8 - this.raf() * 1.6; } } else if (s.step === 1) { if (kmh < 40) s.step = 0; else if (s.t > 0) { s.step = 2; s.t = 0; s.from = car.v; s.react = 0; s.bx = car.odometer; this.ui.big('BREMSEN!', 1100); this.sound.say('c_bremsen', true); this.sound.chime(); } } else if (s.step === 2) {
@@ -389,7 +412,7 @@ export class Game {
       const wide = innerWidth > 900; const r = car.spec.length * 2.1; const h = 2.0; camera.fov = 38; const tx = car.x; const tz = car.z; camera.position.set(tx + Math.cos(this.orbit) * r, h, tz + Math.sin(this.orbit) * r); camera.up.set(0, 1, 0); camera.lookAt(tx, 0.72, tz); if (wide) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.04, innerWidth, innerHeight); camera.near = 0.2; camera.updateProjectionMatrix();
     } else if (inside) {
       if (camera.view?.enabled) camera.clearViewOffset(); let y = 0; let p = -0.075; let f = 68;
-      if (input.has('KeyJ')) { y = 1.12; p = -0.1; } else if (input.has('KeyL')) { y = -1.2; p = -0.1; } else if (input.has('KeyK')) { y = car.reversing || true ? -2.62 : 0; p = -0.08; } else if (input.has('KeyI')) { y = -0.5; p = 0.13; f = 38; } else if (car.brake >= 0 && Math.abs(car.v) > 1) y = clamp(-car.steer * 0.55, -0.3, 0.3);
+      if (input.has('KeyJ')) { y = 1.12; p = -0.1; } else if (input.has('KeyL')) { y = -1.2; p = -0.1; } else if (input.has('KeyK')) { y = car.reversing || true ? -2.62 : 0; p = -0.08; } else if (input.has('KeyI')) { y = -0.5; p = 0.13; f = 38; }
       const s = Math.min(1, dt * 9); this.lookYaw += (y + input.mouseYaw - this.lookYaw) * (input.dragging ? 1 : s); this.lookPitch += (p + input.mousePitch - this.lookPitch) * (input.dragging ? 1 : s); this.fov += (f - this.fov) * s;
       if (this.lookYaw > 0.75) state.lookL = 0; if (this.lookYaw < -0.8) state.lookR = 0;
       const lean = Math.max(0, Math.abs(this.lookYaw) - 1.6) * 0.14; const e = pit.eye; const head = new THREE.Vector3(e.x + lean * 1.2 - b.x * 0.35, e.y + shake * 0.4 - b.z * 0.1, e.z - b.z * 0.55); camera.position.copy(head.applyMatrix4(hero.root.matrixWorld));

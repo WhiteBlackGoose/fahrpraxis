@@ -1,5 +1,5 @@
 /** Autonomous road users: cars, lorries, cyclists, trams and pedestrians that obey the German right-of-way rules. */
-import { type CrossUser, type Connector, type Crossing, type Lane, type Network, type Node, type WalkLink } from '../world/network';
+import { type CrossUser, type Connector, type Crossing, type Edge, type Lane, type Network, type Node, type WalkLink } from '../world/network';
 import { clamp, rng, wrap, type Pose } from './path';
 import { Signals } from './signals';
 
@@ -19,7 +19,7 @@ export interface Vehicle {
 export interface PlayerBody { player: true; x: number; z: number; a: number; v: number; length: number; width: number; blink: -1 | 0 | 1; wait: number }
 export interface Person extends CrossUser {
   person: true; id: number; seed: number; kind: 'adult' | 'child' | 'senior'; link: WalkLink; s: number; dir: 1 | -1; speed: number; v: number;
-  a: number; phase: number; lat: number; runner: boolean; dx: number; dz: number; fled: number;
+  a: number; phase: number; lat: number; runner: boolean; dx: number; dz: number; fled: number; /** seconds held up by a standing car */ held?: number; turned?: boolean;
 }
 interface Agent { conn: Connector; prog: number; dist: number; v: number; len: number; wait: number; who: Vehicle | PlayerBody; inside: boolean }
 interface Circle { x: number; z: number; r: number; who: Vehicle | PlayerBody | Person; vx: number; vz: number }
@@ -27,6 +27,8 @@ interface Circle { x: number; z: number; r: number; who: Vehicle | PlayerBody | 
 /** Someone with right of way had to brake for the player. */
 export interface CutOff { who: Vehicle; decel: number; conn: Connector | null }
 
+/** One-lane passage; s0..s1 along the closed lane. turn = the closed side may go. */
+export interface Gate { s0: number; s1: number; inside: boolean; oncoming: boolean; turn: boolean; wait: number; t: number }
 const CELL = 12;
 const key = (x: number, z: number) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
 const tmp: Pose = { x: 0, z: 0, a: 0 };
@@ -39,6 +41,9 @@ export class Traffic {
   agents = new Map<Node, Agent[]>();
   player: PlayerBody;
   playerConn: { conn: Connector; dist: number; inside: boolean } | null = null;
+  /** zebra crossings where cars are waiting, for how long, and how long pedestrians now let them pass */
+  private queued = new Set<Crossing>(); private patience = new Map<Crossing, { wait: number; pause: number }>();
+  private gates = new Map<Edge, Gate>();
   private grid = new Map<number, Circle[]>();
   private rand: () => number;
   private nextId = 1;
@@ -49,6 +54,7 @@ export class Traffic {
     this.rand = rng(cfg.seed);
     this.player = player;
     this.signals.time = this.rand() * 40;
+    for (const l of net.lanes) if (l.works) this.gates.set(l.edge, { s0: l.works.s0, s1: l.works.s1, inside: false, oncoming: false, turn: false, wait: 0, t: 0 });
     for (const c of net.conns) this.vmax.set(c, curveSpeed(c));
     for (let i = 0; i < cfg.cars; i++) this.spawn(this.pickKind(), 22);
     for (let i = 0; i < cfg.bikes; i++) this.spawn('bike', 22);
@@ -360,6 +366,9 @@ export class Traffic {
 
   step(dt: number) {
     this.signals.time += dt;
+    this.stepGates(dt);
+    const pl = this.playerLane();
+    if (pl && Math.abs(this.player.v) < 20) { const arm = pl.lane.dir === 1 ? pl.lane.edge.armB : pl.lane.edge.armA; const d = pl.lane.stop - pl.s - this.player.length / 2; if (arm.ctrl === 'signal' && d > -1.5 && (d < 36 || (d < 60 && Math.abs(this.player.v) < 2))) this.signals.request(arm); }
     this.cutoffs.length = 0;
     this.player.wait = Math.abs(this.player.v) < 0.3 ? this.player.wait + dt : 0;
     this.index();
@@ -437,22 +446,14 @@ export class Traffic {
       const need = (v.v * v.v) / (2 * comfort) + 5;
       if (dist < 2.2 && v.v < 0.35) v.stopped = true;
       if (dist < need && dist > -1.5) {
-        if (v.commit !== nx || (dist > 1.5 && nx.node.def.kind !== 'signal')) v.commit = this.canEnter(v, nx, dist) ? nx : null;
+        if (v.commit !== nx || (dist > 1.5 && (nx.node.def.kind !== 'signal' || (!v.siren && this.signals.state(nx.armIn) !== 'green')))) v.commit = this.canEnter(v, nx, dist) ? nx : null;
         if (v.commit !== nx) obstacle(dist + 0.8, 0);
       }
-      // narrow passage at the roadworks: oncoming traffic goes first
-      if (lane.works && v.s + half < lane.works.s0 + 1) {
-        const d = lane.works.s0 - v.s - half;
-        if (d < need) {
-          const L = lane.path.length;
-          const a0 = L - lane.works.s1 - 26; const a1 = L - lane.works.s0 + 2;
-          const busy = (o: { x: number; z: number; a: number }) => {
-            const q = lane.edge.center.project(o.x, o.z);
-            const s = L - q.s;
-            return q.d < 4 && s > a0 && s < a1 && Math.cos(lane.edge.center.at(q.s).a - o.a) < 0;
-          };
-          if (busy(this.player) || this.vehicles.some((o) => o !== v && o.lane?.edge === lane.edge && o.lane.dir === -1 && busy(o))) obstacle(d + 0.5, 0);
-        }
+      // narrow passage at the roadworks: oncoming traffic goes first, but never into someone who is already in it
+      const gate = this.gates.get(lane.edge);
+      if (gate) {
+        const L = lane.path.length; const from = lane.works ? gate.s0 - 1 : L - gate.s1 - 5; const d = from - v.s - half;
+        if (d > -1 && d < need && (lane.works ? gate.oncoming : gate.inside || gate.turn)) obstacle(d + 0.8, 0);
       }
     }
     // pedestrian crossings on the current and next lane
@@ -461,7 +462,7 @@ export class Traffic {
         const d = base + s - c.width / 2 - 0.8 - half;
         if (d < -0.8 || d > 45) continue;
         const p = l.path.at(s, 0, tmp);
-        if (this.crossingBlocked(c, p.x, p.z) && (d > 0.5 || v.v < 2)) obstacle(d + 0.6, 0);
+        if (this.crossingBlocked(c, p.x, p.z) && (d > 0.5 || v.v < 2)) { obstacle(d + 0.6, 0); if (v.v < 0.3 && d < 6) this.queued.add(c); }
       }
     };
     if (lane) look(lane, -v.s);
@@ -577,6 +578,25 @@ export class Traffic {
     return !this.vehicles.some((o) => o !== v && test(o.x, o.z, o.a));
   }
 
+  /** Who may pass the roadworks. After a while the oncoming side lets the waiting queue through. */
+  private stepGates(dt: number) {
+    for (const [edge, g] of this.gates) {
+      const L = edge.center.length; let waiting = false; g.inside = g.oncoming = false;
+      for (const o of [this.player, ...this.vehicles]) {
+        if (!('player' in o) && o.lane?.edge !== edge) continue;
+        const q = edge.center.project(o.x, o.z); if (q.d > edge.hw || q.s <= 0 || q.s >= L) continue; const h = o.length / 2;
+        if (Math.cos(edge.center.at(q.s, 0, tmp).a - o.a) > 0) { if (q.s + h > g.s0 + 0.5 && q.s - h < g.s1) g.inside = true; else if (q.s + h > g.s0 - 14 && q.s < g.s0 && o.v < 0.8) waiting = true; } else {
+          const inIt = q.s - h < g.s1 + 4 && q.s + h > g.s0 - 1; const coming = q.s - h >= g.s1 + 4 && q.s - h < g.s1 + 4 + Math.max(4, o.v * 3.5);
+          if (inIt || (coming && !(g.turn && o.v < 5))) g.oncoming = true;
+        }
+      }
+      g.wait = waiting ? g.wait + dt : 0; g.t += dt;
+      if (!g.turn && g.wait > 7) { g.turn = true; g.t = 0; } else if (g.turn && (g.t > 14 || (g.t > 3 && !waiting && !g.inside))) { g.turn = false; g.wait = 0; }
+    }
+  }
+  /** Roadworks ahead of the player: may he go? */
+  gateFor(edge: Edge): Gate | undefined { return this.gates.get(edge); }
+
   private danger(c: Crossing, p: Person): boolean {
     for (const o of [...this.vehicles, this.player]) {
       const vx = Math.cos(o.a); const vz = Math.sin(o.a);
@@ -592,28 +612,47 @@ export class Traffic {
     return false;
   }
 
+  /** Even at a busy zebra crossing people let the cars go now and then. */
+  private stepPatience(dt: number) {
+    const pl = this.player; const e = this.net.locate(pl.x, pl.z, 4)?.edge;
+    if (e && Math.abs(pl.v) < 0.5) for (const c of e.crossings) if (c.kind === 'zebra' && c.users.size && Math.abs(e.center.project(pl.x, pl.z).s - c.s) < c.width / 2 + pl.length / 2 + 7) this.queued.add(c);
+    for (const c of this.queued) if (c.kind === 'zebra' && !this.patience.has(c)) this.patience.set(c, { wait: 0, pause: 0 });
+    for (const [c, q] of this.patience) {
+      if (q.pause > 0) { if (![...c.users].some((u) => u.state === 'cross')) q.pause -= dt; if (q.pause <= 0) this.patience.delete(c); continue; }
+      if (this.queued.has(c)) { q.wait += dt; if (q.wait > 7) q.pause = 6; } else if ((q.wait -= dt) < 0) this.patience.delete(c);
+    }
+    this.queued.clear();
+  }
+
   private stepPeople(dt: number) {
+    this.stepPatience(dt);
     for (let i = this.people.length - 1; i >= 0; i--) {
       const p = this.people[i];
       const L = p.link.path.length;
       const c = p.link.crossing;
       if (c && p.state === 'wait') {
         p.v = 0;
-        p.wait += dt;
+        p.wait += dt; if ((this.patience.get(c)?.pause ?? 0) > 0) p.wait = 0;
         const ok = c.kind === 'signal' ? this.signals.walk(c) : p.wait > 0.7 && !this.danger(c, p);
         if (ok) p.state = 'cross';
+        else if (c.kind === 'zebra' && p.wait > 6) { p.state = 'cross'; p.s = p.dir === 1 ? -0.01 : L + 0.01; } // somebody parks on the crossing: walk on along the street
       } else {
         p.v = p.speed * (c?.kind === 'signal' && !this.signals.walk(c) ? 1.25 : 1);
         const e = c && Math.min(p.s, L - p.s) > 0 ? c : undefined;
         if (!p.runner && e) { // stop on the crossing when a car is about to hit us
-          const nx = p.x + p.dx * 0.9; const nz = p.z + p.dz * 0.9;
+          const nx = p.x + Math.cos(p.a) * p.v * 0.9; const nz = p.z + Math.sin(p.a) * p.v * 0.9; let standing = false;
           for (const o of [this.player, ...this.vehicles]) {
             if (Math.hypot(o.x - nx, o.z - nz) > 9) continue;
             const f = (nx - o.x) * Math.cos(o.a) + (nz - o.z) * Math.sin(o.a);
             const r = Math.abs((nx - o.x) * Math.sin(o.a) - (nz - o.z) * Math.cos(o.a));
             const here = Math.abs((p.x - o.x) * Math.sin(o.a) - (p.z - o.z) * Math.cos(o.a));
-            if (r < o.width / 2 + 0.6 && here > o.width / 2 + 0.3 && f > -o.length / 2 - 0.4 && f < o.length / 2 + Math.max(0.5, o.v * 0.8)) { p.v = 0; break; }
+            if (r < o.width / 2 + 0.6 && here > o.width / 2 + 0.3 && f > -o.length / 2 - 0.4 && f < o.length / 2 + Math.max(0.5, o.v * 0.8)) {
+              const still = Math.abs(o.v) < 0.4;
+              if (still && (p.held ?? 0) > 1.5 && (p.turned || f > o.length / 2 - 0.5)) continue; // squeeze past the bumper
+              p.v = 0; standing = still; if (!still) break;
+            }
           }
+          if (p.v === 0 && standing) { p.held = (p.held ?? 0) + dt; if (p.held > 2 && !p.turned) { p.turned = true; p.dir = p.dir === 1 ? -1 : 1; p.lat = -p.lat; p.held = 0; } }
         }
         p.s += p.v * dt * p.dir;
       }
@@ -624,11 +663,11 @@ export class Traffic {
         const opts = this.net.walkNodes[at].map((k) => this.net.walks[k]).filter((w) => w !== p.link);
         const cross = opts.filter((w) => w.crossing);
         const rest = opts.filter((w) => !w.crossing);
-        const pickCross = cross.length && (!rest.length || this.rand() < (cross[0].crossing!.kind === 'zebra' ? 0.5 : 0.35)) && !c;
+        const pickCross = cross.length && (!rest.length || this.rand() < (cross[0].crossing!.kind === 'zebra' ? 0.35 : 0.3)) && !c;
         const pool = pickCross ? cross : rest.length ? rest : opts;
         const link = pool[Math.floor(this.rand() * pool.length)] ?? p.link;
         p.dir = link.a === at ? 1 : -1;
-        p.link = link;
+        p.link = link; p.held = 0; p.turned = false;
         p.s = p.dir === 1 ? 0 : link.path.length;
         p.wait = 0;
         p.state = 'cross';

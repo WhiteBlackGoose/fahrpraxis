@@ -2,12 +2,13 @@ import type { SignId } from '../gfx/signs';
 import type { Network } from '../world/network';
 import type { Spot } from './navi';
 
-export type Special = 'park' | 'parkquer' | 'brake' | 'ball' | 'ambulance' | 'exam' | 'free';
+export type Special = 'park' | 'parkquer' | 'brake' | 'ball' | 'ambulance' | 'exam' | 'free' | 'clutch';
 /** Places are written "A>B@0.4": driving from node A to node B, at 40 % of the street. */
 export interface Mission {
-  id: string; title: string; brief: string; learn: string[]; signs: SignId[]; from: string; to: string[]; dark: number; wet: number; cars: number; bikes: number; people: number; trams: number; special?: Special; max: number; places?: string[];
+  id: string; title: string; brief: string; learn: string[]; signs: SignId[]; from: string; to: string[]; dark: number; wet: number; cars: number; bikes: number; people: number; trams: number; special?: Special; max: number; places?: string[]; /** only offered in cars with a clutch */ manual?: boolean;
 }
 export const MISSIONS: Mission[] = [
+  { id: 'schalten', title: 'Kupplung und Schalten', brief: 'Schalten von Grund auf, ganz in Ruhe: Was macht die Kupplung, wie fährt man an, und wann kommt der nächste Gang? Nur geradeaus: kein Verkehr, keine Schilder, keine Fehlerpunkte. Lenken musst du auch nicht.', learn: ['Erst Kupplung drücken, dann schalten', 'Anfahren am Schleifpunkt', 'Bei 2500 Umdrehungen hochschalten', 'Anhalten, ohne den Motor abzuwürgen'], signs: ['fahrschule'], from: 'A4>A5@0.06', to: [], dark: 0, wet: 0, cars: 0, bikes: 0, people: 0, trams: 0, special: 'clutch', max: 999, manual: true },
   { id: 'start', title: 'Erste Fahrt', brief: 'Eine ruhige Runde durchs Wohnviertel. Anschnallen, starten, anfahren und am Ziel rechts anhalten.', learn: ['Gurt, Motor, Handbremse, Blinker', 'In der Tempo-30-Zone 30 fahren', 'Weich anfahren und bremsen'], signs: ['zone30', 'fahrschule'], from: 'B2>M2@0.35', to: ['M4>M3@0.6'], dark: 0, wet: 0, cars: 16, bikes: 2, people: 40, trams: 0, max: 15, places: ['Meisenweg'] },
   { id: 'rvl', title: 'Rechts vor links', brief: 'Im Wohnviertel gibt es keine Vorfahrtschilder. An jeder Kreuzung zählt, wer von rechts kommt.', learn: ['Vor jeder Kreuzung bremsbereit nach rechts schauen', 'Wer von rechts kommt, fährt zuerst', 'Wer links abbiegt, wartet auf den Gegenverkehr'], signs: ['rvl', 'zone30'], from: 'B1>M1@0.2', to: ['B2>M4@0.7', 'M3>M2@0.6', 'A2>B2@0.6'], dark: 0, wet: 0, cars: 46, bikes: 4, people: 45, trams: 0, max: 15, places: ['Schillerstraße', 'Finkenweg', 'Schillerstraße Nord'] },
   { id: 'ampel', title: 'Ampeln und Abbiegen', brief: 'Vom Nordring in die Innenstadt. An der Ampel richtig einordnen, blinken und auf Fußgänger achten.', learn: ['Früh in die richtige Spur wechseln', 'Beim Abbiegen haben Fußgänger Vorrang', 'Bei Rot vor der Haltelinie halten'], signs: ['ampel', 't50'], from: 'A2>A3@0.2', to: ['C3>D3@0.4', 'C5>C6@0.6'], dark: 0, wet: 0, cars: 46, bikes: 3, people: 60, trams: 1, max: 15, places: ['Goethestraße', 'Bahnhofsallee'] },

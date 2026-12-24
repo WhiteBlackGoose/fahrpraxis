@@ -48,6 +48,23 @@ export const NAV_SAY: Record<string, string> = {
   links200: 'In zweihundert Metern links abbiegen.', rechts200: 'In zweihundert Metern rechts abbiegen.', links80: 'Demnächst links abbiegen.', rechts80: 'Demnächst rechts abbiegen.', links0: 'Jetzt links abbiegen.', rechts0: 'Jetzt rechts abbiegen.', gerade: 'An der Kreuzung geradeaus fahren.',
   kreis1: 'Im Kreisverkehr die erste Ausfahrt nehmen.', kreis2: 'Im Kreisverkehr die zweite Ausfahrt nehmen.', kreis3: 'Im Kreisverkehr die dritte Ausfahrt nehmen.', kreis4: 'Einmal um den Kreisverkehr herum fahren.',
 };
+/** Spoken lines of the clutch lesson. */
+export const CLUTCH_SAY: Record<string, string> = {
+  hallo: 'Hallo! Heute lernst du, wie man kuppelt und schaltet. Schnall dich bitte zuerst an.',
+  treten: 'Tritt die Kupplung und halte sie. Jetzt sind Motor und Räder voneinander getrennt.',
+  lassen: 'Und wieder loslassen. Jetzt sind sie verbunden.',
+  leerlauf: 'Gib kurz Gas. Der Motor dreht hoch, aber das Auto bleibt stehen. Das ist der Leerlauf.',
+  erst: 'Merk dir: Erst die Kupplung drücken, dann schalten.',
+  gas: 'Jetzt ganz sanft Gas geben. Die Kupplung bleibt noch getreten.',
+  schleif: 'Und jetzt die Kupplung loslassen, während du das Gas hältst. Das Auto rollt sanft an.',
+  drehzahl: 'Sehr schön, du fährst! Achte auf die Drehzahl. Bei ungefähr zweitausendfünfhundert schaltest du hoch.',
+  hoch: 'Zeit zum Hochschalten. Gas weg, Kupplung treten, zweiter Gang, Kupplung loslassen.',
+  bremsen: 'Jetzt langsamer werden. Bremse auf ungefähr zwanzig.',
+  runter: 'Für wenig Tempo brauchst du einen kleineren Gang. Kupplung treten und zurück in den zweiten.',
+  halt: 'Kurz vor dem Anhalten die Kupplung treten, sonst geht der Motor aus.',
+  aus: 'Abgewürgt. Das ist nicht schlimm. Leerlauf einlegen und neu starten.',
+  allein: 'Super! Und jetzt machst du das Ganze noch einmal allein.',
+};
 export const COACH_SAY: Record<string, string> = {
   hallo: 'Hallo! Ich bin dein Fahrlehrer. Anschnallen, Spiegel prüfen, Motor starten. Dann geht es los.', gut: 'Sehr gut gemacht!', prima: 'Prima, weiter so.', bestanden: 'Herzlichen Glückwunsch, du hast bestanden!', durchgefallen: 'Das hat leider noch nicht gereicht. Versuch es gleich noch einmal.',
   parken: 'Jetzt parkst du bitte in der markierten Lücke ein. Lass dir Zeit.', bremsen: 'Gefahrenbremsung! Jetzt!', bremsgut: 'Gute Reaktion! So bremst man richtig.', kind: 'Achtung, ein Kind!', kindgut: 'Gut reagiert! Rollt ein Ball auf die Straße, kommt meist ein Kind hinterher.', rettung: 'Hörst du das Martinshorn? Mach bitte Platz.', rettunggut: 'Gut Platz gemacht.', pruefung: 'Willkommen zur praktischen Prüfung. Fahren Sie bitte los, sobald Sie bereit sind.', beschleunigen: 'Beschleunige bitte auf fünfzig. Wenn ich Jetzt sage, bremst du voll.',

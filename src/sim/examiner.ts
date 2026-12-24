@@ -16,6 +16,7 @@ export class Examiner {
   entries: Entry[] = [];
   good = 0;
   time = 0;
+  /** practice without marks */ muted = false;
   limit = 50;
   edge: Edge | null = null;
   dir: 1 | -1 = 1;
@@ -43,6 +44,7 @@ export class Examiner {
   get points() { return this.entries.reduce((a, e) => a + e.points, 0); }
 
   fault(id: FaultId, detail?: string, mult = 1): Entry | null {
+    if (this.muted) return null;
     const lt = this.last.get(id);
     if (lt !== undefined && this.time - lt < (COOL[id] ?? 6)) return null;
     this.last.set(id, this.time);
@@ -270,5 +272,5 @@ export class Examiner {
   }
 
   private lastPraise = -99;
-  private praise(what: string) { this.good++; if (this.time - this.lastPraise > 14) { this.lastPraise = this.time; this.onGood(what); } }
+  private praise(what: string) { if (this.muted) return; this.good++; if (this.time - this.lastPraise > 14) { this.lastPraise = this.time; this.onGood(what); } }
 }

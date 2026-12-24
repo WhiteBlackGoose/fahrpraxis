@@ -35,6 +35,7 @@ function drive(m: Mission, spec = CARS[2]) {
         if (go) for (const ag of tr.agents.get(cn.node) ?? []) { if (ag.who === body) continue; const cf = cn.conflicts.find((c) => c.c === ag.conn); const other = ag.who as { v: number }; if (cf && (tr.mustYield(cn, ag.conn) || ag.inside) && (ag.inside ? ag.prog < cf.o1 + ag.len : ag.dist / Math.max(other.v, 3) < 6) && !(ctrl === 'signal' && !ag.inside && tr.signals.state(ag.conn.armIn) === 'red')) go = false; }
         if (go) for (const l of [cn.from, cn.to]) for (const e of tr.vehicles) if (l === cn.to && e.lane === l && e.s - e.length / 2 < spec.length + 2 && e.v < 1) go = false;
         hold = go ? hold : hold + dt; if (!go) { stopAt(line - 0.4); why = `junction ${cn.node.id} ${ctrl} ${sig}`; } } }
+      if (q.lane?.works) { const g = tr.gateFor(q.lane.edge); const d = ahead + q.lane.works.s0 - half - 1; if (g?.oncoming && d > -1.5 && d < 45) stopAt(d - 0.5); }
       const e = q.lane?.edge; if (e) for (const c of e.crossings) { const cs = (q.lane!.dir === 1 ? c.s : e.center.length - c.s) - c.width / 2 - half; const d = ahead + cs; if (d > -0.3 && d < 40 && [...c.users].some((u) => u.state === 'cross' || (c.kind === 'zebra'))) { stopAt(d - 1); why = "crossing " + c.kind + " " + [...c.users].map((u) => u.state + u.wait.toFixed(0)); } }
       if (j === lanes.length - 1) stopAt(ahead + q.end); ahead += q.p.length;
     }
@@ -50,4 +51,4 @@ function drive(m: Mission, spec = CARS[2]) {
   }
   const faults = ex.entries.length; console.log(`${stage >= targets.length ? 'ok  ' : 'FAIL'} ${m.id}: ${stage}/${targets.length} targets, ${(car.odometer / 1000).toFixed(2)} km, ${t.toFixed(0)} s, ${faults} faults, ${ex.points} points, reroutes ${said.filter((q) => q === 'neu').length}\n     ${log.join('\n     ')}\n     navi: ${said.join(' ')}`); return stage >= targets.length;
 }
-let ok = true; for (const m of MISSIONS) if (!['bremsen', 'parken', 'frei'].includes(m.id) && (!ids.length || ids.includes(m.id))) ok = drive(m) && ok; process.exit(ok ? 0 : 1);
+let ok = true; for (const m of MISSIONS) if (!['schalten', 'bremsen', 'parken', 'frei'].includes(m.id) && (!ids.length || ids.includes(m.id))) ok = drive(m) && ok; process.exit(ok ? 0 : 1);

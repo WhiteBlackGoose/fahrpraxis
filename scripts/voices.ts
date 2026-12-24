@@ -1,9 +1,9 @@
 /** Renders all spoken lines with Piper: npx tsx scripts/voices.ts <voice.onnx> <out dir>. Needs `piper` and `ffmpeg`. */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { COACH_SAY, FAULTS, NAV_SAY } from '../src/sim/catalog';
-const [model, out] = process.argv.slice(2);
-const lines = [...Object.entries(FAULTS).map(([k, f]) => ['f_' + k, f.say, 'c']), ...Object.entries(COACH_SAY).map(([k, s]) => ['c_' + k, s, 'c']), ...Object.entries(NAV_SAY).map(([k, s]) => ['n_' + k, s, 'n'])];
+import { CLUTCH_SAY, COACH_SAY, FAULTS, NAV_SAY } from '../src/sim/catalog';
+const [model, out, only = ''] = process.argv.slice(2); // only: id prefix
+const lines = [...Object.entries(FAULTS).map(([k, f]) => ['f_' + k, f.say, 'c']), ...Object.entries(COACH_SAY).map(([k, s]) => ['c_' + k, s, 'c']), ...Object.entries(CLUTCH_SAY).map(([k, s]) => ['k_' + k, s, 'c']), ...Object.entries(NAV_SAY).map(([k, s]) => ['n_' + k, s, 'n'])].filter(([id]) => id.startsWith(only));
 for (const [id, text, who] of lines) {
   const wav = `${out}/${id}.wav`;
   execFileSync(process.env.PIPER ?? 'piper', ['-m', model, '-f', wav, '--length-scale', who === 'n' ? '1.05' : '0.95'], { input: text, stdio: ['pipe', 'ignore', 'ignore'] });

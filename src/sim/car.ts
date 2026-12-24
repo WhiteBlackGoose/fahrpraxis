@@ -94,12 +94,12 @@ export class Car {
     // steering
     const sp = Math.abs(this.v);
     const grip = spec.grip * 9.81 * (1 - 0.3 * this.wet);
-    const lim = Math.min(spec.maxSteer, Math.atan((spec.wheelbase * grip * (c.analogSteer ? 1.05 : 0.9)) / Math.max(sp * sp, 1)));
+    const lim = Math.min(spec.maxSteer, Math.atan((spec.wheelbase * grip * (c.analogSteer ? 1.05 : 0.8)) / Math.max(sp * sp, 1)));
     const target = c.steer * lim;
     if (c.analogSteer) this.steer += (target - this.steer) * Math.min(1, dt * 12);
     else {
       const back = Math.abs(target) < Math.abs(this.steer) || target * this.steer < 0;
-      const rate = back ? clamp(lim / 0.18, 0.35, 2.8) : clamp(lim / 0.32, 0.12, 1.7); // full lock in about a third of a second at any speed
+      const rate = back ? clamp(lim / 0.25, 0.3, 2.2) : clamp(lim / 0.45, 0.1, 1.2); // full lock in about half a second at any speed
       this.steer = approach(this.steer, target, rate * dt * (c.steer === 0 && sp < 0.3 ? 0 : 1));
     }
     let yaw = (this.v / spec.wheelbase) * Math.tan(this.steer) / (1 + 0.0022 * sp * sp);

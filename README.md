@@ -5,7 +5,7 @@ Fahrsimulator im Browser: Autofahren üben in der erfundenen Stadt Gänsefurt, m
 **Spielen:** https://fahrpraxis.wbg.gg
 
 - **Sechs Autos** mit eigenem Innenraum, Instrumenten und frei wählbarer Farbe: Kiebitz und Falke (Schaltgetriebe), Reiher und Bussard (Automatik), Kolibri und Albatros (Elektro)
-- **15 Lektionen**, von der ersten Fahrt über Kreisverkehr, Straßenbahn, Einparken und Nachtfahrt bis zur praktischen Prüfung, dazu freie Fahrt
+- **16 Lektionen**, von Kupplung und Schalten über die erste Fahrt, Kreisverkehr, Straßenbahn, Einparken und Nachtfahrt bis zur praktischen Prüfung, dazu freie Fahrt
 - **Verkehr mit Regeln:** Autos, Busse, Radfahrer, Straßenbahnen und Fußgänger beachten Ampeln, Rechts vor links, Vorfahrt und Zebrastreifen
 - **Prüfer:** Verstöße werden sofort erklärt, mit Paragraf und ungefährem Bußgeld
 - **Navi** mit Karte und Ansagen, drei Spiegel, Blick zur Seite und nach hinten, Licht, Scheibenwischer
