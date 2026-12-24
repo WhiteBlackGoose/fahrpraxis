@@ -45,7 +45,7 @@ class Engine extends AudioWorkletProcessor {
         if (this.kind === 'diesel') { const knock = Math.exp(-t * 26) * nz * this.jit; m += this.res(3, knock * this.o, 1750, 3) * (0.16 + 0.12 * (1 - rev)); } else m += this.res(3, nz * this.o * this.l * rev, 1300 + 900 * rev, 1.2) * 0.05;
         const cut = 0.05 + 0.13 * Math.max(0, this.l) + 0.1 * rev + (this.sport ? 0.06 : 0);
         this.lp += (m - this.lp) * cut * 1.6; this.lp2 += (this.lp - this.lp2) * 0.55;
-        v = Math.tanh(this.lp2 * 2.2 + m * 0.2) * 0.55;
+        v = Math.tanh(this.lp2 * 2.2 + m * 0.2) * 0.38;
       }
       y[i] = v;
     }
