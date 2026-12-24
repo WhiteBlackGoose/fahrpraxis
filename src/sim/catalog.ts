@@ -1,6 +1,6 @@
 /** What the examiner knows: every fault with explanation, paragraph and the usual fine (Bußgeldkatalog, rounded guide values). */
 export type FaultId = 'rot' | 'gelbrot' | 'stopp' | 'vorfahrt' | 'rvl' | 'linksabbieger' | 'zebra' | 'fussgaenger' | 'tram' | 'tempo' | 'blinker' | 'blinkerFalsch' | 'kreisBlinker' | 'schulterblick' | 'gegenspur' | 'gehweg' | 'gleis'
-  | 'einbahn' | 'verboten' | 'linie' | 'abstand' | 'radabstand' | 'licht' | 'gurt' | 'handbremse' | 'unfall' | 'personenschaden' | 'rempler' | 'sonder' | 'hupe' | 'blinkerAn' | 'langsam' | 'abgewuergt' | 'spur' | 'engstelle' | 'blockiert' | 'fernlicht' | 'getriebe';
+  | 'geister' | 'standstreifen' | 'rechtsUeber' | 'rechtsfahren' | 'haltBab' | 'einbahn' | 'verboten' | 'linie' | 'abstand' | 'radabstand' | 'licht' | 'gurt' | 'handbremse' | 'unfall' | 'personenschaden' | 'rempler' | 'sonder' | 'hupe' | 'blinkerAn' | 'langsam' | 'abgewuergt' | 'spur' | 'engstelle' | 'blockiert' | 'fernlicht' | 'getriebe';
 export interface Fault { title: string; why: string; law: string; fine: number; flens: number; /** exam points */ points: number; say: string }
 export const FAULTS: Record<FaultId, Fault> = {
   rot: { title: 'Rote Ampel überfahren', why: 'Rot heißt: vor der Haltelinie warten, auch wenn die Kreuzung frei aussieht.', law: '§ 37 StVO', fine: 90, flens: 1, points: 10, say: 'Die Ampel war rot! Bei Rot musst du vor der Haltelinie stehen bleiben.' },
@@ -20,6 +20,11 @@ export const FAULTS: Record<FaultId, Fault> = {
   gegenspur: { title: 'Auf der Gegenfahrbahn', why: 'Es gilt das Rechtsfahrgebot. Links nur kurz, um Hindernisse zu umfahren.', law: '§ 2 Abs. 2 StVO', fine: 40, flens: 0, points: 8, say: 'Du fährst auf der falschen Straßenseite. Bitte rechts fahren!' },
   gehweg: { title: 'Gehweg befahren', why: 'Der Gehweg gehört den Fußgängern.', law: '§ 2 Abs. 1 StVO', fine: 55, flens: 0, points: 6, say: 'Runter vom Gehweg!' },
   gleis: { title: 'Auf dem Gleiskörper gefahren', why: 'Das grüne Gleisbett ist nur für die Straßenbahn.', law: '§ 2 Abs. 1 StVO', fine: 10, flens: 0, points: 6, say: 'Das Gleisbett ist nur für die Straßenbahn.' },
+  geister: { title: 'Falschfahrer!', why: 'Auf Autobahn und Rampen geht es nur in eine Richtung. Nie wenden, nie rückwärts fahren.', law: '§ 18 Abs. 7 StVO', fine: 200, flens: 2, points: 20, say: 'Achtung, du bist ein Geisterfahrer! Halt sofort rechts an.' },
+  standstreifen: { title: 'Auf dem Standstreifen gefahren', why: 'Der Standstreifen ist nur für Pannen und Notfälle da.', law: '§ 2 Abs. 1 StVO', fine: 75, flens: 1, points: 8, say: 'Der Standstreifen ist nur für Notfälle.' },
+  rechtsUeber: { title: 'Rechts überholt', why: 'Auf der Autobahn wird links überholt. Der andere rechnet rechts nicht mit dir.', law: '§ 5 Abs. 1 StVO', fine: 100, flens: 1, points: 8, say: 'Rechts überholen ist verboten. Überholt wird links.' },
+  rechtsfahren: { title: 'Nicht rechts gefahren', why: 'Die linke Spur ist zum Überholen da. Ist rechts frei, wechselst du zurück.', law: '§ 2 Abs. 2 StVO', fine: 80, flens: 1, points: 4, say: 'Rechts ist frei. Fahr bitte wieder nach rechts.' },
+  haltBab: { title: 'Auf der Autobahn gehalten', why: 'Anhalten ist auf der Autobahn lebensgefährlich, auch auf dem Standstreifen.', law: '§ 18 Abs. 8 StVO', fine: 30, flens: 0, points: 10, say: 'Auf der Autobahn darfst du nicht anhalten!' },
   einbahn: { title: 'Falsch herum in der Einbahnstraße', why: 'Das rote Schild mit weißem Balken verbietet die Einfahrt.', law: '§ 41 StVO, Zeichen 267', fine: 50, flens: 0, points: 10, say: 'Halt! Das ist eine Einbahnstraße, du fährst in die falsche Richtung.' },
   verboten: { title: 'Verbotene Einfahrt', why: 'Hier darf nur die Straßenbahn fahren.', law: '§ 41 StVO, Zeichen 267', fine: 50, flens: 0, points: 8, say: 'Hier darfst du nicht hineinfahren.' },
   linie: { title: 'Durchgezogene Linie überfahren', why: 'Kurz vor der Ampel sind Spurwechsel tabu. Ordne dich früher ein.', law: '§ 41 StVO, Zeichen 295', fine: 10, flens: 0, points: 4, say: 'Die Linie ist durchgezogen. Hier darfst du die Spur nicht mehr wechseln.' },
@@ -46,6 +51,7 @@ export const FAULTS: Record<FaultId, Fault> = {
 export const NAV_SAY: Record<string, string> = {
   start: 'Die Route ist berechnet. Bitte dem Straßenverlauf folgen.', neu: 'Die Route wird neu berechnet.', ziel: 'Du hast dein Ziel erreicht.', zielnah: 'In hundert Metern liegt das Ziel auf der rechten Seite.', wenden: 'Bitte wenn möglich wenden.',
   links200: 'In zweihundert Metern links abbiegen.', rechts200: 'In zweihundert Metern rechts abbiegen.', links80: 'Demnächst links abbiegen.', rechts80: 'Demnächst rechts abbiegen.', links0: 'Jetzt links abbiegen.', rechts0: 'Jetzt rechts abbiegen.', gerade: 'An der Kreuzung geradeaus fahren.',
+  ausfahrt200: 'In einem Kilometer die Ausfahrt nehmen.', ausfahrt80: 'In fünfhundert Metern rechts auf die Ausfahrt.', ausfahrt0: 'Jetzt rechts auf die Ausfahrt.', auffahrt: 'Gleich links blinken, kräftig beschleunigen und einfädeln.',
   kreis1: 'Im Kreisverkehr die erste Ausfahrt nehmen.', kreis2: 'Im Kreisverkehr die zweite Ausfahrt nehmen.', kreis3: 'Im Kreisverkehr die dritte Ausfahrt nehmen.', kreis4: 'Einmal um den Kreisverkehr herum fahren.',
 };
 /** Spoken lines of the clutch lesson. */

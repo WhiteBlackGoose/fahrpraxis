@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import { canvas, texture } from './textures';
 
-export type SignId = 'vorfahrtGewaehren' | 'stop' | 'vorfahrtstrasse' | 'vorfahrt' | 'rvl' | 't30' | 't50' | 't70' | 't100' | 'zone30' | 'zone30ende' | 'einfahrtVerboten' | 'einbahn' | 'zebra' | 'kreisel'
+export type SignId = 'vorfahrtGewaehren' | 'stop' | 'vorfahrtstrasse' | 'vorfahrt' | 'rvl' | 't30' | 't50' | 't70' | 't60' | 't100' | 't130' | 'autobahn' | 'autobahnEnde' | 'ausfahrt' | 'vorN1' | 'vorN5' | 'vorS1' | 'vorS5' | 'abN' | 'abS' | 'zone30' | 'zone30ende' | 'einfahrtVerboten' | 'einbahn' | 'zebra' | 'kreisel'
   | 'kinder' | 'baustelle' | 'haltestelle' | 'parken' | 'gegenverkehrVorrang' | 'vorrang' | 'links' | 'ampel' | 'tram' | 'ort' | 'ortEnde' | 'kurve' | 'rechtsVorbei' | 'fahrschule' | 'ueberholverbot';
 export const SIGN_IDS: SignId[] = ['vorfahrtGewaehren', 'stop', 'vorfahrtstrasse', 'vorfahrt', 'rvl', 't30', 't50', 't70', 't100', 'zone30', 'zone30ende', 'einfahrtVerboten', 'einbahn', 'zebra', 'kreisel',
-  'kinder', 'baustelle', 'haltestelle', 'parken', 'gegenverkehrVorrang', 'vorrang', 'links', 'ampel', 'tram', 'ort', 'ortEnde', 'kurve', 'rechtsVorbei', 'fahrschule', 'ueberholverbot'];
+  'kinder', 'baustelle', 'haltestelle', 'parken', 'gegenverkehrVorrang', 'vorrang', 'links', 'ampel', 'tram', 'ort', 'ortEnde', 'kurve', 'rechtsVorbei', 'fahrschule', 'ueberholverbot',
+  't60', 't130', 'autobahn', 'autobahnEnde', 'ausfahrt', 'vorN1', 'vorN5', 'vorS1', 'vorS5', 'abN', 'abS'];
+/** Panels wider than high: only the band from 43 to 213 of the cell is used. */
+const WIDE = new Set<SignId>(['ort', 'ortEnde', 'ausfahrt', 'vorN1', 'vorN5', 'vorS1', 'vorS5', 'abN', 'abS']);
 /** real size in metres (width, height) */
-export const SIGN_SIZE: Partial<Record<SignId, [number, number]>> = { ort: [1.5, 1], ortEnde: [1.5, 1], einbahn: [0.9, 0.34], zone30: [0.7, 0.7], zone30ende: [0.7, 0.7] };
+export const SIGN_SIZE: Partial<Record<SignId, [number, number]>> = { ort: [1.5, 1], ortEnde: [1.5, 1], einbahn: [0.9, 0.34], zone30: [0.7, 0.7], zone30ende: [0.7, 0.7], autobahn: [1.1, 1.1], autobahnEnde: [1.1, 1.1], ausfahrt: [2.4, 1.6], vorN1: [4.2, 2.8], vorN5: [4.2, 2.8], vorS1: [4.2, 2.8], vorS5: [4.2, 2.8], abN: [4.2, 2.8], abS: [4.2, 2.8] };
 const RED = '#c1121c'; const BLUE = '#154889'; const YEL = '#f7ba0b';
 
 type C = CanvasRenderingContext2D;
@@ -28,7 +31,18 @@ const arrow = (c: C, x0: number, y0: number, x1: number, y1: number, w: number, 
   c.fillStyle = col; c.fillRect(-l, -w / 2, l - w * 1.2, w); c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * 1.7, -w * 1.35); c.lineTo(-w * 1.7, w * 1.35); c.fill(); c.restore();
 };
 
+const panel = (c: C) => { c.fillStyle = '#fff'; c.fillRect(0, 43, 256, 170); c.fillStyle = BLUE; c.fillRect(4, 47, 248, 162); };
+const bahn = (c: C, x: number, y: number, k: number) => { // two carriageways with a bridge
+  c.save(); c.translate(x, y); c.scale(k, k); poly(c, [[-16, -88], [-5, -88], [-14, 92], [-70, 92]], '#fff'); poly(c, [[5, -88], [16, -88], [70, 92], [14, 92]], '#fff'); c.fillStyle = '#fff'; c.fillRect(-96, -36, 192, 17); c.fillRect(-84, -36, 13, 44); c.fillRect(71, -36, 13, 44); c.restore();
+};
+const ahead = (where: string, dist: string) => (c: C) => { panel(c); bahn(c, 44, 92, 0.3); text(c, 'A 27', 120, 94, 34, '#fff', 700); text(c, 'Gänsefurt-' + where, 128, 142, 32, '#fff', 600); text(c, dist, 128, 184, 32, '#fff', 600); };
+const off = (where: string) => (c: C) => { panel(c); text(c, 'Gänsefurt-' + where, 128, 84, 32, '#fff', 600); arrow(c, 96, 194, 176, 118, 20, '#fff'); };
 const DRAW: Record<SignId, (c: C) => void> = {
+  t60: (c) => { ring(c); text(c, '60', 128, 135, 122); }, t130: (c) => { ring(c); text(c, '130', 128, 135, 92); },
+  autobahn: (c) => { square(c, BLUE); bahn(c, 128, 128, 1); },
+  autobahnEnde: (c) => { square(c, BLUE); bahn(c, 128, 128, 1); c.strokeStyle = RED; c.lineWidth = 20; c.beginPath(); c.moveTo(14, 242); c.lineTo(242, 14); c.stroke(); },
+  ausfahrt: (c) => { panel(c); text(c, 'Ausfahrt', 128, 88, 46, '#fff', 700); arrow(c, 90, 196, 172, 120, 22, '#fff'); },
+  vorN1: ahead('Nord', '1000 m'), vorN5: ahead('Nord', '500 m'), vorS1: ahead('Süd', '1000 m'), vorS5: ahead('Süd', '500 m'), abN: off('Nord'), abS: off('Süd'),
   vorfahrtGewaehren: (c) => { poly(c, [[4, 26], [252, 26], [128, 242]], '#fff'); poly(c, [[8, 29], [248, 29], [128, 238]], RED); poly(c, [[52, 54], [204, 54], [128, 186]], '#fff'); },
   stop: (c) => {
     const o = (r: number) => Array.from({ length: 8 }, (_, i) => [128 + r * Math.cos((i + 0.5) * Math.PI / 4), 128 + r * Math.sin((i + 0.5) * Math.PI / 4)]);
@@ -63,14 +77,14 @@ const DRAW: Record<SignId, (c: C) => void> = {
 function circleAt(c: C, x: number, y: number, r: number, col: string) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
 
 export function signAtlas(): THREE.CanvasTexture {
-  return texture(canvas(2048, 1024, (c) => {
+  return texture(canvas(2048, 1536, (c) => {
     SIGN_IDS.forEach((id, i) => { c.save(); c.translate((i % 8) * 256, Math.floor(i / 8) * 256); c.beginPath(); c.rect(0, 0, 256, 256); c.clip(); DRAW[id](c); c.restore(); });
   }), true, false);
 }
 export function signUV(id: SignId): [number, number, number, number] {
   const i = SIGN_IDS.indexOf(id); const x = i % 8; const y = Math.floor(i / 8);
-  const [a, b] = id === 'einbahn' ? [80 / 256, 176 / 256] : id === 'ort' || id === 'ortEnde' ? [43 / 256, 213 / 256] : [0, 1];
-  return [x / 8, 1 - (y + b) / 4, (x + 1) / 8, 1 - (y + a) / 4];
+  const [a, b] = id === 'einbahn' ? [80 / 256, 176 / 256] : WIDE.has(id) ? [43 / 256, 213 / 256] : [0, 1];
+  return [x / 8, 1 - (y + b) / 6, (x + 1) / 8, 1 - (y + a) / 6];
 }
 /** Single sign as a data URL for the interface. */
 export function signImage(id: SignId, size = 96): string {

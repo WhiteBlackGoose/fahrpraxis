@@ -77,18 +77,19 @@ export class Navi {
       const d = (inJunction ? 0 : cur.edge.center.length - here); rem = d;
       for (let i = this.i + 1; i < this.legs.length; i++) rem += L(i).edge.full.length;
       rem += t.s;
+      if (cur.edge.def.cls === 'rampe' && cur.armOut.edge.def.cls === 'bahn' && !inJunction && d < 150 && this.said !== 'auffahrt') { this.said = 'auffahrt'; this.onSay('auffahrt'); }
       // merge "straight on" legs until something happens
       let j = this.i; let dist = d;
-      while (j < this.legs.length && L(j).turn === 'straight' && L(j).node.def.kind !== 'roundabout' || (j < this.legs.length && L(j)?.node.def.kind === 'plain')) { j++; dist += j < this.legs.length ? L(j).edge.full.length : t.s; }
+      while (j < this.legs.length && passes(L(j))) { j++; dist += j < this.legs.length ? L(j).edge.full.length : t.s; }
       const nx = L(j);
       if (nx) {
-        const kind = (l?: Leg): Guide['turn'] => (!l ? 'arrive' : l.node.def.kind === 'roundabout' ? 'exit' : l.turn);
+        const kind = (l?: Leg): Guide['turn'] => (!l ? 'arrive' : l.node.def.kind === 'bab' ? 'right' : l.node.def.kind === 'roundabout' ? 'exit' : l.turn);
         const k = kind(nx); const after = L(j + 1); this.guide = { turn: k, exit: nx.exit, dist, street: nx.armOut.edge.def.name, then: after && after.edge.center.length < 90 ? kind(after) : undefined };
         const key = `${j}:${nx.node.id}`; const word = k === 'exit' ? 'kreis' + Math.min(4, nx.exit) : k === 'left' ? 'links' : 'rechts';
         const say = (stage: string, line: string) => { const tag = key + stage; if (this.said !== tag && !this.said.startsWith(key + (stage === '200' ? '80' : 'x')) && this.order(key, stage)) { this.said = tag; this.onSay(line); } };
-        if (k === 'exit') { if (dist < 95) say('80', word); } else if (dist < 28) say('0', word + '0'); else if (dist < 100) say('80', word + '80'); else if (dist < 215 && dist > 150) say('200', word + '200');
+        if (nx.node.def.kind === 'bab') { if (dist < 275) say('0', 'ausfahrt0'); else if (dist < 560) say('80', 'ausfahrt80'); else if (dist < 1060 && dist > 900) say('200', 'ausfahrt200'); } else if (k === 'exit') { if (dist < 95) say('80', word); } else if (dist < 28) say('0', word + '0'); else if (dist < 100) say('80', word + '80'); else if (dist < 215 && dist > 150) say('200', word + '200');
       } else this.guide = { turn: 'arrive', exit: 0, dist, street: t.edge.def.name };
-    } else { rem = Math.max(0, t.s - here); this.guide = { turn: 'arrive', exit: 0, dist: rem, street: t.edge.def.name }; if (rem < 105 && rem > 40 && this.said !== 'ziel') { this.said = 'ziel'; this.onSay('zielnah'); } }
+    } else { rem = Math.max(0, t.s - here); this.guide = { turn: 'arrive', exit: 0, dist: rem, street: t.edge.def.name }; if (rem < 105 && rem > 40 && t.edge.def.cls !== 'bahn' && this.said !== 'ziel') { this.said = 'ziel'; this.onSay('zielnah'); } }
     this.remaining = rem;
   }
   /** The turn being approached or driven right now. */
@@ -105,6 +106,8 @@ export class Navi {
     return rank(stage) > rank(this.said.slice(key.length));
   }
 }
+/** Nothing to do for the driver here: the road simply goes on. */
+const passes = (l: Leg) => { const k = l.node.def.kind; return k === 'plain' || (k === 'bab' ? l.armOut.edge.def.cls !== 'rampe' : l.turn === 'straight' && k !== 'roundabout'); };
 /** Which exit of the roundabout, counted in driving direction. */
 function exits(a: Arm, b: Arm): number {
   const n = a.node; const drivable = n.arms.filter((q) => q.edge.def.cls !== 'gleis');

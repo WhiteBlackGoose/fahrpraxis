@@ -1,5 +1,5 @@
 /** Autonomous road users: cars, lorries, cyclists, trams and pedestrians that obey the German right-of-way rules. */
-import { type CrossUser, type Connector, type Crossing, type Edge, type Lane, type Network, type Node, type WalkLink } from '../world/network';
+import { isBab, type CrossUser, type Connector, type Crossing, type Edge, type Lane, type Network, type Node, type WalkLink } from '../world/network';
 import { clamp, rng, wrap, type Pose } from './path';
 import { Signals } from './signals';
 
@@ -14,7 +14,7 @@ export interface Vehicle {
   lane: Lane | null; conn: Connector | null; s: number; lat: number; latT: number; v: number; acc: number;
   next: Connector[]; x: number; z: number; a: number; blink: -1 | 0 | 1; blinkT: number; braking: boolean;
   wait: number; commit: Connector | null; stopped: boolean; pass: number; temper: number;
-  hit: Vehicle | PlayerBody | Person | null; doors: number; dwell: number; served: Lane | null; dist: number; siren: boolean; honk: number; stuck: number; squeeze?: { who: Vehicle; t: number };
+  hit: Vehicle | PlayerBody | Person | null; doors: number; dwell: number; served: Lane | null; dist: number; siren: boolean; honk: number; stuck: number; squeeze?: { who: Vehicle; t: number }; /** countdown to the next lane decision on a motorway */ think?: number;
 }
 export interface PlayerBody { player: true; x: number; z: number; a: number; v: number; length: number; width: number; blink: -1 | 0 | 1; wait: number }
 export interface Person extends CrossUser {
@@ -57,7 +57,7 @@ export class Traffic {
     for (const e of net.edges) for (const c of e.crossings) c.users.clear();
     this.signals.time = this.rand() * 40;
     for (const l of net.lanes) if (l.works) this.gates.set(l.edge, { s0: l.works.s0, s1: l.works.s1, inside: false, oncoming: false, turn: false, wait: 0, t: 0 });
-    for (const c of net.conns) this.vmax.set(c, curveSpeed(c));
+    for (const c of net.conns) this.vmax.set(c, c.node.def.kind === 'bab' ? (c.to.edge.def.cls === 'rampe' ? c.to.edge.limit / 3.6 : 50) : curveSpeed(c));
     for (let i = 0; i < cfg.cars; i++) this.spawn(this.pickKind(), 22);
     for (let i = 0; i < cfg.bikes; i++) this.spawn('bike', 22);
     const ends = net.lanes.filter((l) => l.tram && l.from.def.kind === 'end');
@@ -93,22 +93,24 @@ export class Traffic {
 
   /** Put a vehicle on a random lane out of the player's sight; `min` metres away at least. */
   private spawn(kind: VehKind, min: number, reuse?: Vehicle): boolean {
-    const v = reuse ?? this.make(kind);
+    const v = reuse ?? this.make(kind); const start = !reuse;
+    const onBab = isBab(this.net.locate(this.player.x, this.player.z, 3)?.edge); if (onBab) min = Math.max(min, start ? 60 : 330);
     for (let tries = 0; tries < 60; tries++) {
       const lane = this.net.lanes[Math.floor(this.rand() * this.net.lanes.length)];
       if (lane.tram || lane.edge.def.cls === 'gleis' || lane.edge.def.practice || lane.path.length < 45) continue;
+      const bab = isBab(lane.edge); if (onBab ? !bab : bab && this.rand() < 0.5) continue; if (bab && (lane.idx === 2 || kind === 'bike' || (lane.idx === 0 && (kind === 'truck' || kind === 'bus' || v.id % 3 === 0)))) continue;
       if (kind === 'bike' && (lane.edge.limit > 50 || lane.edge.prof.tram)) continue;
       if ((kind === 'bus' || kind === 'truck') && lane.edge.limit < 50) continue;
       if (this.rand() > lane.path.length / 160) continue;
-      const s = 12 + this.rand() * (lane.stop - 24);
+      let s = 12 + this.rand() * (lane.stop - 24); if (bab && lane.path.length > 500) { s = lane.path.project(this.player.x, this.player.z).s + (this.rand() * 2 - 1) * 520; if (s < 12 || s > lane.stop - 12) continue; }
       const p = lane.path.at(s, 0, tmp);
       const d = Math.hypot(p.x - this.player.x, p.z - this.player.z);
-      if (d < min || d > 340) continue;
+      if (d < (bab ? Math.max(min, start ? 60 : 200) : min) || d > (onBab ? 520 : 340)) continue;
       if (lane.works && s > lane.works.s0 - 14 && s < lane.works.s1 + 5) continue;
       if (this.vehicles.some((o) => o !== v && Math.hypot(o.x - p.x, o.z - p.z) < 9 + (o.length + v.length) / 2)) continue;
       v.lane = lane; v.conn = null; v.s = s; v.next = []; v.commit = null; v.wait = 0; v.stopped = false; v.hit = null; v.blink = 0; v.stuck = 0;
       v.latT = v.lat = kind === 'bike' ? lane.edge.prof.laneW / 2 - 0.75 : 0;
-      v.v = Math.min(lane.edge.limit / 3.6, 9) * (kind === 'bike' ? 0.4 : 0.8);
+      v.v = bab ? 27 : Math.min(lane.edge.limit / 3.6, 9) * (kind === 'bike' ? 0.4 : 0.8);
       this.plan(v);
       this.pose(v);
       if (!reuse) this.vehicles.push(v);
@@ -165,7 +167,7 @@ export class Traffic {
       if (v.kind === 'bike') { const o = opts.filter((c) => c.to.edge.limit <= 50 && !c.to.edge.prof.tram); if (o.length) opts = o; }
       if ((v.kind === 'bus' || v.kind === 'truck') && opts.length > 1) { const o = opts.filter((c) => c.to.edge.limit >= 50 || c.to.edge.prof.tram); if (o.length) opts = o; }
       if (!opts.length) break;
-      const w = opts.map((c) => (c.turn === 'straight' ? 2 : 1) * (c.to.edge.def.cls === 'land' ? 0.45 : 1));
+      const w = opts.map((c) => (c.turn === 'straight' ? 2 : 1) * (c.to.edge.def.cls === 'land' || c.to.edge.def.cls === 'rampe' ? 0.45 : 1) * (c.to.edge.def.extra === 'ab' && c.to.idx === 2 ? 0.4 : 1));
       let r = this.rand() * w.reduce((a, b) => a + b, 0);
       let i = 0;
       while (i < w.length - 1 && (r -= w[i]) > 0) i++;
@@ -284,7 +286,7 @@ export class Traffic {
       else if (v.next[0]) {
         const l = v.lane!;
         const dist = l.stop - v.s - v.length / 2;
-        if (dist < 90) agent(v.next[0].node, { ...base, conn: v.next[0], prog: v.s - l.path.length, dist, inside: dist < -0.5 && v.commit === v.next[0] });
+        if (dist < (isBab(l.edge) ? 170 : 90)) agent(v.next[0].node, { ...base, conn: v.next[0], prog: v.s - l.path.length, dist, inside: dist < -0.5 && v.commit === v.next[0] });
       }
       if (v.lane && v.s < v.length + 4 && v.dist > v.length) { // tail still inside the junction
         const c = v.lane; for (const o of c.from.conns) if (o.to === c && o === lastConn.get(v)) agent(o.node, { ...base, conn: o, prog: o.path.length + v.s, dist: -1, inside: true });
@@ -303,6 +305,7 @@ export class Traffic {
   /** a has to yield to b under German rules (ignoring who is already inside). */
   mustYield(a: Connector, b: Connector): boolean {
     const k = a.node.def.kind;
+    if (k === 'bab') return a.to === b.to && a.from.idx > b.from.idx; // whoever joins gives way
     if (k === 'plain') return a.armIn === b.armIn && a.from.idx < b.from.idx; // merging: the left lane gives way
     if (k === 'roundabout') return false;
     const d = wrap(b.armIn.a - a.armIn.a);
@@ -341,14 +344,14 @@ export class Traffic {
         }
         if (!this.mustYield(conn, cf.c)) continue;
         if (n.def.kind === 'signal') { const st = this.signals.state(cf.c.armIn); if (st === 'red' || st === 'redyellow') continue; }
-        if (ag.v < 0.3 && ag.wait > 2.5 && v.wait > ag.wait + 0.5) continue; // the other one is letting us go
+        if (ag.v < 0.3 && ag.wait > 2.5 && (v.wait > ag.wait + 0.5 || (ag.wait > 5 && 'id' in ag.who && (v.wait > ag.wait || (v.wait === ag.wait && v.id < ag.who.id))))) continue; // the other one is letting us go
         const eta = (cf.o0 - ag.prog - ag.len / 2) / Math.max(ag.v, 3.5);
         const gone = (Math.max(dist, 0) + cf.s1 + v.length) / myV;
         if (eta < gone + (conn.turn === 'left' ? 1.5 : 1.1)) return false;
       }
     }
     // keep the junction clear
-    if (n.def.kind !== 'plain') for (const o of this.vehicles) {
+    if (n.def.kind !== 'plain' && n.def.kind !== 'bab') for (const o of this.vehicles) {
       if (o !== v && o.lane === conn.to && o.v < 1.5 && o.s - o.length / 2 < v.length + 2.5) return false;
     }
     return true;
@@ -371,7 +374,7 @@ export class Traffic {
     this.stepGates(dt);
     const pl = this.playerLane();
     if (pl && Math.abs(this.player.v) < 20) { const arm = pl.lane.dir === 1 ? pl.lane.edge.armB : pl.lane.edge.armA; const d = pl.lane.stop - pl.s - this.player.length / 2; if (arm.ctrl === 'signal' && d > -1.5 && (d < 36 || (d < 60 && Math.abs(this.player.v) < 2))) this.signals.request(arm, Math.abs(this.player.v) < 1); }
-    this.cutoffs.length = 0;
+    this.cutoffs.length = 0; this.playerJoining = pl?.lane.edge.def.extra === 'auf' && pl.lane.idx === 2 ? pl : null;
     this.player.wait = Math.abs(this.player.v) < 0.3 ? this.player.wait + dt : 0;
     this.index();
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
@@ -381,7 +384,7 @@ export class Traffic {
       const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
       if (v.kind === 'ambulance') { if (d > 260) this.vehicles.splice(i, 1); } else if (v.kind !== 'tram') {
         if (v.v < 0.2 && !(v.lane && v.next[0]?.armIn.ctrl === 'signal')) v.stuck += dt; else v.stuck = 0;
-        if (d > 360 || (v.stuck > 40 && d > 90) || (v.stuck > 90 && d > 45)) this.spawn(v.kind, 130, v);
+        if (d > (isBab(v.lane?.edge) ? 560 : 360) || (v.stuck > 40 && d > 90) || (v.stuck > 90 && d > 45)) this.spawn(v.kind, 130, v);
       }
     }
     this.stepPeople(dt);
@@ -421,7 +424,8 @@ export class Traffic {
     const lane = v.lane;
     const road = lane ?? v.conn!.to;
     const limit = (road.edge.limit / 3.6) * (tram ? 0.9 : v.siren ? 1.15 : v.temper);
-    let want = bike ? 4.9 * v.temper : limit;
+    let want = bike ? 4.9 * v.temper : limit; const bab = isBab(road.edge);
+    if (bab) want = v.kind === 'truck' || v.kind === 'bus' ? 23.5 : want * [0.82, 0.92, 1][v.id % 3];
     if (lane?.works && v.s > lane.works.s0 - 20 && v.s < lane.works.s1) want = Math.min(want, 7.5);
     if (v.conn) want = Math.min(want, this.vmax.get(v.conn)! * (tram ? 0.8 : 1));
     // slow down for the next bend / turn
@@ -432,7 +436,7 @@ export class Traffic {
     // indicator
     v.blinkT -= dt;
     const upcoming = v.conn ?? (nx && toEnd < 38 ? nx : null);
-    if (upcoming && upcoming.node.def.kind !== 'plain') {
+    if (upcoming && upcoming.node.def.kind !== 'plain' && upcoming.node.def.kind !== 'bab') {
       if (upcoming.node.def.kind === 'roundabout') v.blink = v.conn && v.s > v.conn.path.length - 15 ? 1 : 0;
       else v.blink = upcoming.turn === 'left' ? -1 : upcoming.turn === 'right' ? 1 : 0;
     } else if (v.blinkT <= 0) v.blink = 0;
@@ -448,7 +452,7 @@ export class Traffic {
       const need = (v.v * v.v) / (2 * comfort) + 5;
       if (dist < 2.2 && v.v < 0.35) v.stopped = true;
       if (dist < need && dist > -1.5) {
-        if (v.commit !== nx || (dist > 1.5 && (nx.node.def.kind !== 'signal' || (!v.siren && this.signals.state(nx.armIn) !== 'green')))) v.commit = this.canEnter(v, nx, dist) ? nx : null;
+        if (v.commit !== nx || ((dist > 1.5 || (dist > -0.8 && v.v < 0.5 && nx.node.def.kind === 'signal')) && (nx.node.def.kind !== 'signal' || (!v.siren && this.signals.state(nx.armIn) !== 'green')))) v.commit = this.canEnter(v, nx, dist) ? nx : null;
         if (v.commit !== nx) obstacle(dist + 0.8, 0);
       }
       // narrow passage at the roadworks: oncoming traffic goes first, but never into someone who is already in it
@@ -472,7 +476,7 @@ export class Traffic {
     else if (nx && toEnd < 20) look(nx.to, toEnd + nx.path.length);
 
     // everything physically in the way
-    const reach = clamp(v.v * 3 + 9, 11, 55);
+    const reach = clamp(v.v * 3 + 9, 11, bab ? 110 : 55);
     v.hit = null;
     let hx = 0; let hz = 0;
     outer: for (let d = 0.6; d < reach && d < gap; d += 1.1) {
@@ -518,14 +522,16 @@ export class Traffic {
     }
     v.lat += clamp(v.latT - v.lat, -1.5 * dt, 1.5 * dt) * Math.min(1, v.v / 2.5);
 
+    if (bab && lane && !v.siren) this.motorwayLane(v, lane, want, dt);
+    if (lane?.edge.def.extra === 'auf' && lane.idx === 1) { // zip merge: make a gap for somebody in the joining lane, let him in when he had to stop
+      const p = this.player; const q = this.playerJoining; if (q && q.lane.edge === lane.edge) { const d = q.s - v.s; if (d > 12 && d < 110 && (p.blink === -1 || p.wait > 1)) { if (p.wait > 2.5 && d > 20 + (v.v * v.v) / 6) obstacle(d - 16 - half, 0); else want = Math.min(want, Math.max(p.v + (d < 30 ? 1 : 4), 9)); } }
+    }
     // changing lanes now and then on multi-lane streets
-    if (lane && lane.edge.prof.lanes > 1 && !tram && !bike && v.blinkT <= 0 && toEnd > 70 && v.s > 25 && this.rand() < dt * 0.05 && Math.abs(v.lat) < 0.1) {
+    if (lane && !bab && lane.edge.prof.lanes > 1 && !tram && !bike && v.blinkT <= 0 && toEnd > 70 && v.s > 25 && this.rand() < dt * 0.05 && Math.abs(v.lat) < 0.1) {
       const other = lane.edge.lanes.find((l) => l.dir === lane.dir && !l.tram && l.idx !== lane.idx)!;
       const near = (o: { x: number; z: number }) => { const q = other.path.project(o.x, o.z); return Math.abs(q.lat) < 1.8 && Math.abs(q.s - v.s) < 14; };
       if (!near(this.player) && !this.vehicles.some((o) => o !== v && near(o))) {
-        const w = lane.edge.prof.laneW * (other.idx > lane.idx ? 1 : -1);
-        v.s = other.path.project(v.x, v.z).s; v.lane = other; v.lat = v.lat - w; v.next = []; v.commit = null; this.plan(v);
-        v.blink = w > 0 ? 1 : -1; v.blinkT = 2.6;
+        this.moveOver(v, lane, other);
       }
     }
 
@@ -568,6 +574,47 @@ export class Traffic {
     this.pose(v);
   }
 
+  private moveOver(v: Vehicle, lane: Lane, other: Lane) {
+    const w = lane.edge.prof.laneW * (other.idx > lane.idx ? 1 : -1);
+    v.s = other.path.project(v.x, v.z).s; v.lane = other; v.lat = v.lat - w; v.next = []; v.commit = null; this.plan(v);
+    v.blink = w > 0 ? 1 : -1; v.blinkT = 2.6;
+  }
+
+  /** Cars (and the player) on a motorway lane as [metres ahead of s, speed, half length], also a little beyond both ends of the lane. */
+  onLane(lane: Lane, s: number, skip: Vehicle | PlayerBody | null): [number, number, number][] {
+    const out: [number, number, number][] = []; const p = lane.path; const me = p.at(s, 0, { x: 0, z: 0, a: 0 });
+    for (const o of [...this.vehicles, this.player]) {
+      if (o === skip || Math.abs(o.x - me.x) + Math.abs(o.z - me.z) > 260) continue;
+      const q = p.project(o.x, o.z); let f = q.s; let r = q.lat;
+      if (q.s <= 0.01 || q.s >= p.length - 0.01) { const e = p.at(q.s, 0, tmp); f += (o.x - e.x) * Math.cos(e.a) + (o.z - e.z) * Math.sin(e.a); r = -(o.x - e.x) * Math.sin(e.a) + (o.z - e.z) * Math.cos(e.a); }
+      if (Math.abs(r) < 2.1) out.push([f - s, o.v, o.length / 2]);
+    }
+    return out;
+  }
+  /** Is there room to move over, for somebody at s with speed v? */
+  gapFree(list: [number, number, number][], v: number, half: number, tight = false): boolean {
+    const k = tight ? 0.6 : 1;
+    return !list.some(([d, ov, h]) => { const g = Math.abs(d) - h - half; return d < 0 ? g < 4 + k * (ov * 0.35 + Math.max(0, ov - v) * 3.2) : g < 4 + k * (v * 0.35 + Math.max(0, v - ov) * 2.6); });
+  }
+
+  /** Motorway: keep right, overtake on the left, join from the slip road, make room for others joining. */
+  private playerJoining: { lane: Lane; s: number } | null = null;
+  private motorwayLane(v: Vehicle, lane: Lane, want: number, dt: number) {
+    v.think = (v.think ?? this.rand()) - dt; if (v.think > 0 || Math.abs(v.lat) > 0.3 || v.s < 4 || lane.path.length - v.s < 14) return;
+    v.think = 0.3; const get = (i: number) => lane.edge.lanes.find((l) => l.idx === i)!; const x = lane.edge.def.extra; const half = v.length / 2;
+    const slow = (list: [number, number, number][], reach: number, by: number) => list.some(([d, ov]) => d > 0 && d < reach && ov < want - by);
+    let to = -1; let list: [number, number, number][] = [];
+    if (lane.idx === 2) { if (x === 'auf') { to = 1; if (v.v < 15 && lane.path.length - v.s > 90) return; } } else if (lane.idx === 1) {
+      if (v.next[0]?.to.edge.def.extra === 'ab' && v.next[0].to.idx === 2 && lane.path.length - v.s < 300) return; // about to leave
+      const ahead = this.onLane(lane, v.s, v);
+      const joining = x === 'auf' && this.onLane(get(2), v.s, v).some(([d]) => d > -12 && d < 70);
+      if (v.kind !== 'truck' && v.kind !== 'bus' && (joining || slow(ahead, 30 + v.v * 1.6, 2.6))) to = 0;
+    } else if (lane.idx === 0 && x !== 'auf' && v.blinkT <= -2.5) { list = this.onLane(get(1), v.s, v); if (!slow(list, 25 + v.v * 1.8, 1.8)) to = 1; }
+    if (to < 0) return;
+    const other = get(to); if (!list.length) list = this.onLane(other, v.s, v);
+    if (this.gapFree(list, v.v, half, lane.idx === 2)) this.moveOver(v, lane, other);
+  }
+
   private oncomingFree(v: Vehicle, lane: Lane, need: number): boolean {
     if (lane.edge.prof.lanes > 1) return true;
     const L = lane.edge.center.length;
@@ -589,7 +636,7 @@ export class Traffic {
       for (const o of [this.player, ...this.vehicles]) {
         if (!('player' in o) && o.lane?.edge !== edge) continue;
         const q = edge.center.project(o.x, o.z); if (q.d > edge.hw || q.s <= 0 || q.s >= L) continue; const h = o.length / 2;
-        if (Math.cos(edge.center.at(q.s, 0, tmp).a - o.a) > 0) { if (q.s + h > g.s0 + 0.5 && q.s - h < g.s1) g.inside = true; else if (q.s + h > g.s0 - 14 && q.s < g.s0 && o.v < 0.8) waiting = true; } else {
+        if (Math.cos(edge.center.at(q.s, 0, tmp).a - o.a) > 0) { if (q.s + h > g.s0 - 0.6 && q.s - h < g.s1) g.inside = true; else if (q.s + h > g.s0 - 14 && q.s < g.s0 && o.v < 0.8) waiting = true; } else {
           const inIt = q.s - h < g.s1 + 4 && q.s + h > g.s0 - 1; const coming = q.s - h >= g.s1 + 4 && q.s - h < g.s1 + 4 + Math.max(4, o.v * 3.5);
           if (inIt || (coming && !(g.turn && o.v < 5))) g.oncoming = true;
         }

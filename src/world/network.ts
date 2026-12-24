@@ -1,6 +1,11 @@
 /** Road graph built from the map: trimmed streets, lanes, turning connectors with conflicts, footpaths, parking bays. */
 import { Path, bezier, clamp, quad, rng, spline, wrap, type P2 } from '../sim/path';
-import { EDGES, NODES, PROFILES, type EdgeDef, type NodeDef, type RoadProfile } from './map';
+import { BAB_LEN, EDGES, NODES, PROFILES, babAt, type EdgeDef, type NodeDef, type RoadClass, type RoadProfile } from './map';
+
+/** Roads without pavements. */
+export const noWalk = (c: RoadClass) => c === 'land' || c === 'gleis' || c === 'bahn' || c === 'rampe';
+export const isBab = (e: Edge | null | undefined) => e?.def.cls === 'bahn';
+function babNear(p: P2): number { let best = 0; let d = Infinity; for (let u = 0; u < BAB_LEN; u += 1) { const q = babAt(u); const k = Math.hypot(q.x - p.x, q.z - p.z); if (k < d) { d = k; best = u; } } return best; }
 
 export type Turn = 'left' | 'right' | 'straight';
 export type ArmControl = 'signal' | 'stop' | 'yield' | 'main' | 'none' | 'circle';
@@ -66,17 +71,19 @@ export class Network {
   private addEdge(def: EdgeDef) {
     const a = this.byId.get(def.a)!;
     const b = this.byId.get(def.b)!;
-    const prof = PROFILES[def.cls];
-    const full = new Path(spline([a, ...(def.via ?? []), b], 3));
-    const hw = prof.oneway ? prof.laneW / 2 : prof.median / 2 + prof.lanes * prof.laneW;
+    const prof = def.extra ? { ...PROFILES[def.cls], lanes: 3 } : PROFILES[def.cls];
+    const shift = (n: Node, k: 0 | 1): P2 => { const o = def.off?.[k]; if (!o) return n; const p = babAt(babNear(n), -o); return n.def.kind === 'bab' ? { x: p.x, z: p.z } : n; };
+    const p0 = shift(a, 0); const p1 = shift(b, 1);
+    const full = new Path(spline([p0, ...(def.via ?? []), p1], def.cls === 'bahn' ? 10 : 3));
+    const hw = prof.oneway ? (prof.lanes * prof.laneW) / 2 : prof.median / 2 + prof.lanes * prof.laneW;
     const e = {
       i: this.edges.length, def, prof, a, b, full, center: full, hw,
       outer: hw + prof.walk, limit: def.limit ?? prof.limit, lanes: [], crossings: [], trimA: 0,
     } as unknown as Edge;
     if (def.park?.some(Boolean)) e.outer += PARK_W;
-    const angA = Math.atan2(full.at(14).z - a.z, full.at(14).x - a.x);
+    const angA = Math.atan2(full.at(14).z - p0.z, full.at(14).x - p0.x);
     const pB = full.at(full.length - 14);
-    const angB = Math.atan2(pB.z - b.z, pB.x - b.x);
+    const angB = Math.atan2(pB.z - p1.z, pB.x - p1.x);
     e.armA = { node: a, edge: e, end: 0, a: angA, setback: 0, ctrl: 'none', group: 0, other: b };
     e.armB = { node: b, edge: e, end: 1, a: angB, setback: 0, ctrl: 'none', group: 0, other: a };
     a.arms.push(e.armA);
@@ -98,7 +105,7 @@ export class Network {
       for (const arm of n.arms) arm.group = eastWest(arm) ? 0 : 1;
     }
     if (kind === 'end') { n.arms[0].setback = 0; return; }
-    if (kind === 'plain') { for (const arm of n.arms) arm.setback = 7; }
+    if (kind === 'plain' || kind === 'bab') { for (const arm of n.arms) arm.setback = 7; }
     else if (kind === 'roundabout') for (const arm of n.arms) arm.setback = RING_R + 5;
     else {
       for (const arm of n.arms) arm.setback = 7;
@@ -114,18 +121,18 @@ export class Network {
         q.setback = Math.max(q.setback, tq + T);
       }
     }
-    n.radius = Math.max(...n.arms.map((a) => a.setback)) + 1;
+    n.radius = Math.max(...n.arms.map((a) => a.setback)) + (kind === 'bab' ? 8 : 1);
   }
 
   private trim(e: Edge) {
     const { def, prof } = e;
     e.trimA = e.armA.setback;
-    e.center = new Path(e.full.slice(e.armA.setback, e.full.length - e.armB.setback, 0, 3));
+    e.center = new Path(e.full.slice(e.armA.setback, e.full.length - e.armB.setback, 0, def.cls === 'bahn' ? 10 : 3));
     const L = e.center.length;
     const back = (ctrl: ArmControl) => (ctrl === 'signal' ? 5.6 : ctrl === 'circle' ? 1 : 0.8);
     const add = (dir: 1 | -1, idx: number, off: number, tram: boolean) => {
       const pts: P2[] = [];
-      const n = Math.max(2, Math.ceil(L / 3));
+      const n = Math.max(2, Math.ceil(L / (def.cls === 'bahn' ? 10 : 3)));
       const works = def.works && dir === 1 && !tram ? { s0: L / 2 - 20, s1: L / 2 + 20 } : undefined;
       for (let i = 0; i <= n; i++) {
         const s = dir === 1 ? (L * i) / n : L - (L * i) / n;
@@ -144,7 +151,7 @@ export class Network {
       this.lanes.push(lane);
       e.lanes.push(lane);
     };
-    if (prof.oneway) add(1, 0, 0, false);
+    if (prof.oneway) for (let i = 0; i < prof.lanes; i++) add(1, i, (i - (prof.lanes - 1) / 2) * prof.laneW, false);
     else for (const dir of [1, -1] as const) for (let i = 0; i < prof.lanes; i++) add(dir, i, prof.median / 2 + prof.laneW * (i + 0.5), false);
     if (prof.tram) { add(1, 0, 1.65, true); add(-1, 0, 1.65, true); }
 
@@ -158,7 +165,7 @@ export class Network {
       if (arm) arm.crossing = c;
       for (const lane of e.lanes) lane.crossings.push({ s: lane.path.project(e.center.at(s).x, e.center.at(s).z).s, c });
     };
-    if (def.cls !== 'gleis' && def.cls !== 'land') {
+    if (!noWalk(def.cls)) {
       for (const arm of [e.armA, e.armB]) {
         const s = (d: number) => (arm.end === 0 ? d : L - d);
         if (arm.ctrl === 'signal') cross(s(2.8), 'signal', arm);
@@ -190,15 +197,25 @@ export class Network {
           if (!targets.length) continue;
           const last = cars.length - 1;
           let to: Lane | undefined;
-          if (n.def.kind === 'plain') to = targets[Math.min(lane.idx, targets.length - 1)];
+          if (n.def.kind === 'bab') to = this.babLane(n, lane, armIn, armOut, targets);
+          else if (n.def.kind === 'plain') to = targets[Math.min(lane.idx, targets.length - 1)];
           else if (cars.length === 1) to = turn === 'left' ? targets[0] : targets[targets.length - 1];
           else if (turn === 'left') to = lane.idx === 0 ? targets[0] : !hasRight && !hasStraight && lane.idx === last ? targets[targets.length - 1] : undefined;
           else if (turn === 'right') to = lane.idx === last ? targets[targets.length - 1] : undefined;
           else to = targets[lane.idx] ?? (!hasRight ? targets[targets.length - 1] : undefined);
           if (to) this.addConn(n, lane, to, turn, armIn, armOut);
+          if (n.def.kind === 'bab' && armOut.edge.def.extra === 'ab' && lane.idx === 1) this.addConn(n, lane, targets[2], turn, armIn, armOut); // straight onto the leaving lane
         }
       }
     }
+  }
+
+  /** Joining traffic comes in on the rightmost lane; only the leaving lane leads to the exit. */
+  private babLane(n: Node, lane: Lane, armIn: Arm, armOut: Arm, targets: Lane[]): Lane | undefined {
+    const slip = armOut.edge.def.cls === 'rampe'; const exit = n.arms.some((a) => a !== armIn && a.edge.def.cls === 'rampe' && a.edge.a === n);
+    if (armIn.edge.def.cls === 'rampe') return targets[targets.length - 1];
+    if (exit) return slip === (lane.idx === 2) ? targets[slip ? 0 : lane.idx] : undefined;
+    return targets[Math.min(lane.idx, targets.length - 1)];
   }
 
   private addConn(n: Node, from: Lane, to: Lane, turn: Turn, armIn: Arm, armOut: Arm) {
@@ -229,7 +246,7 @@ export class Network {
 
   private conflicts() {
     for (const n of this.nodes) for (const c of n.conns) for (const o of n.conns) {
-      if (c === o || c.from === o.from || (c.armIn === o.armIn && !c.tram && !o.tram && !(n.def.kind === 'plain' && c.to === o.to))) continue;
+      if (c === o || c.from === o.from || (c.armIn === o.armIn && !c.tram && !o.tram && !((n.def.kind === 'plain' || n.def.kind === 'bab') && c.to === o.to))) continue;
       const lim = c.tram || o.tram ? 2.7 : 2.3;
       let s0 = Infinity; let s1 = -1; let o0 = Infinity; let o1 = -1;
       for (let s = 0; s <= c.path.length; s += 0.8) {
@@ -246,7 +263,7 @@ export class Network {
     const node = (key: string) => { let i = ends.get(key); if (i === undefined) { i = this.walkNodes.length; ends.set(key, i); this.walkNodes.push([]); } return i; };
     const link = (w: WalkLink) => { this.walkNodes[w.a].push(this.walks.length); this.walkNodes[w.b].push(this.walks.length); this.walks.push(w); };
     const walkLat = (e: Edge) => e.outer - e.prof.walk * 0.45;
-    const usable = (e: Edge) => e.def.cls !== 'gleis' && e.def.cls !== 'land';
+    const usable = (e: Edge) => !noWalk(e.def.cls);
     for (const e of this.edges) {
       if (!usable(e)) continue;
       for (const side of [1, -1] as const) {
@@ -296,7 +313,7 @@ export class Network {
     }
     let phi = q.a - p.a;
     if (phi <= 0) phi += Math.PI * 2;
-    if (phi > 2.8 || n.def.kind === 'plain') {
+    if (phi > 2.8 || n.def.kind === 'plain' || n.def.kind === 'bab') {
       const k = Math.hypot(a.x - b.x, a.z - b.z) / 3;
       return bezier(a, { x: a.x - Math.cos(p.a) * k, z: a.z - Math.sin(p.a) * k }, { x: b.x - Math.cos(q.a) * k, z: b.z - Math.sin(q.a) * k }, b, steps + 2);
     }
@@ -328,7 +345,7 @@ export class Network {
   /** Drivable place nearest to a click on the map, on the side that was clicked. */
   pickSpot(x: number, z: number, max: number): { edge: Edge; dir: 1 | -1; s: number } | null {
     let best: { e: Edge; s: number; lat: number; d: number } | null = null;
-    for (const e of this.edges) { if (e.def.cls === 'gleis' || e.def.practice) continue; const q = e.center.project(x, z); if (q.d < (best?.d ?? max)) best = { e, ...q }; }
+    for (const e of this.edges) { if (e.def.cls === 'gleis' || e.def.practice || e.def.remote) continue; const q = e.center.project(x, z); if (q.d < (best?.d ?? max)) best = { e, ...q }; }
     if (!best) return null;
     const { e } = best; const L = e.center.length; const dir = e.prof.oneway || best.lat >= 0 ? 1 : -1; const s = Math.min(L - 22, Math.max(12, dir === 1 ? best.s : L - best.s)); return { edge: e, dir, s: Math.max(5, s) };
   }

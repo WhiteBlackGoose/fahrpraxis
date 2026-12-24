@@ -1,5 +1,5 @@
 /** Watches the player's driving and reports every violation of the road traffic rules. */
-import { PARK_W, classify, type Arm, type Edge, type Network, type Node } from '../world/network';
+import { PARK_W, classify, isBab, noWalk, type Arm, type Edge, type Network, type Node } from '../world/network';
 import type { Car } from './car';
 import { FAULTS, type FaultId } from './catalog';
 import { wrap } from './path';
@@ -102,6 +102,7 @@ export class Examiner {
 
     this.speed(dt, kmh);
     this.priority(dt);
+    this.motorway(dt, v);
     this.others(dt, v, onEdge ? onEdge.edge : null);
 
     // equipment
@@ -109,7 +110,7 @@ export class Examiner {
     if (this.held('licht', dim && !state.low && kmh > 8, 5, dt)) this.fault('licht');
     if (this.held('gurt', !state.belt && kmh > 9, 1, dt)) this.fault('gurt');
     if (this.held('hb', car.handbrake && car.gas > 0.25 && car.running && (car.spec.drive === 'manual' ? car.gear !== 0 && car.clutchPedal < 0.7 : car.selector === 'D' || car.selector === 'R'), 1.4, dt)) this.fault('handbremse');
-    if (state.blink && !state.hazard && !this.junction) { this.blinkDist += Math.abs(v) * dt; if (this.blinkDist > 190) { this.fault('blinkerAn'); this.blinkDist = 0; } } else if (!state.blink) this.blinkDist = 0;
+    if (state.blink && !state.hazard && !this.junction) { this.blinkDist += Math.abs(v) * dt; if (this.blinkDist > (isBab(this.edge) || this.edge?.def.cls === 'rampe' ? 700 : 190)) { this.fault('blinkerAn'); this.blinkDist = 0; } } else if (!state.blink) this.blinkDist = 0;
     for (const ev of car.events) { if (ev === 'stall') this.fault('abgewuergt'); if (ev === 'grind' && car.spec.drive === 'manual' && car.clutchPedal < 0.6) this.fault('getriebe'); }
   }
 
@@ -117,7 +118,8 @@ export class Examiner {
     const { car, net } = this; const W = car.spec.width / 2; const p = e.prof;
     const fwd = v > 1.2;
     if (e.def.cls === 'gleis') { if (this.held('verb', fwd, 0.4, dt)) this.fault('verboten'); return; }
-    if (p.oneway) { if (this.held('ein', dir === -1 && fwd, 0.8, dt)) this.fault('einbahn'); } else if (p.median > 0) {
+    const bab = isBab(e);
+    if (p.oneway) { if (this.held('ein', dir === -1 && fwd, 0.8, dt)) this.fault(bab || e.def.cls === 'rampe' ? 'geister' : 'einbahn'); } else if (p.median > 0) {
       if (this.held('gleis', Math.abs(q) < p.median / 2 - 0.1 && Math.abs(v) > 1, 0.5, dt)) this.fault('gleis');
       if (this.held('geg', q < -p.median / 2 && fwd, 1.0, dt)) this.fault('gegenspur');
     } else {
@@ -127,12 +129,13 @@ export class Examiner {
     }
     const side = lat > 0 ? 1 : -1;
     const park = net.bays.some((b) => b.edge === e && b.side === side && Math.abs(b.s - s) < 3.6);
-    if (e.def.cls !== 'land' && this.held('geh', Math.abs(lat) + W * 0.9 > e.hw + (park ? PARK_W : 0) + 0.3 && Math.abs(v) > 0.6, 0.45, dt)) this.fault('gehweg');
+    if (this.held('stand', bab && lat > e.hw + 0.5 && fwd, 2, dt)) this.fault('standstreifen');
+    if (!noWalk(e.def.cls) && this.held('geh', Math.abs(lat) + W * 0.9 > e.hw + (park ? PARK_W : 0) + 0.3 && Math.abs(v) > 0.6, 0.45, dt)) this.fault('gehweg');
     // changing lanes
-    if (p.lanes > 1 && q > p.median / 2) {
-      const x = (q - p.median / 2) / p.laneW; const idx = x < 1 ? 0 : 1;
+    if (p.lanes > 1 && (p.oneway || q > p.median / 2)) {
+      const x = p.oneway ? (q + e.hw) / p.laneW : (q - p.median / 2) / p.laneW; const idx = Math.max(0, Math.min(p.lanes - 1, Math.floor(x)));
       if (this.lane < 0) this.lane = idx;
-      else if (idx !== this.lane && Math.abs(x - 1) > 0.22) {
+      else if (idx !== this.lane && Math.abs(x - Math.max(idx, this.lane)) > 0.22) {
         const right = idx > this.lane; this.lane = idx; this.laneT = this.time;
         const arm = dir === 1 ? e.armB : e.armA;
         if (arm.ctrl === 'signal' && S > e.center.length - 23) this.fault('linie');
@@ -157,7 +160,7 @@ export class Examiner {
     if (front > stop - 3 && front < stop + 0.9) this.minV = Math.min(this.minV, v);
     if (this.prevFront < 0) return;
     if (this.prevFront <= stop + 0.5 && front > stop + 0.5 && this.prevFront > 0) {
-      const idx = e.prof.lanes > 1 ? ((q - e.prof.median / 2) / e.prof.laneW < 1 ? 0 : 1) : 0;
+      const idx = e.prof.oneway ? Math.max(0, this.lane) : e.prof.lanes > 1 ? ((q - e.prof.median / 2) / e.prof.laneW < 1 ? 0 : 1) : 0;
       const lane = lanes.find((l) => l.idx === idx) ?? lanes[0];
       let red = false;
       if (arm.ctrl === 'signal') {
@@ -176,7 +179,7 @@ export class Examiner {
   private leave(armOut: Arm) {
     const j = this.junction!; this.junction = null;
     const kind = j.node.def.kind;
-    if (armOut === j.armIn || kind === 'plain') return;
+    if (armOut === j.armIn || kind === 'plain' || kind === 'bab') return;
     const turn = classify(j.armIn, armOut); const n0 = this.entries.length;
     if (kind === 'roundabout') {
       if (j.entryBlink === -1 && this.blinkSeen.r > 2.5) this.fault('kreisBlinker', 'beim Einfahren geblinkt');
@@ -227,7 +230,7 @@ export class Examiner {
     }
   }
   private rate(e: Entry, kmh: number, limit: number) {
-    const o = Math.max(1, Math.round(kmh - 3 - limit)); const town = limit < 100 && this.edge?.def.cls !== 'land';
+    const o = Math.max(1, Math.round(kmh - 3 - limit)); const town = limit < 100 && this.edge?.def.cls !== 'land' && this.edge?.def.cls !== 'rampe';
     const t: [number, number, number, number][] = town ? [[10, 30, 0, 3], [15, 50, 0, 5], [20, 70, 0, 7], [25, 115, 1, 10], [30, 180, 1, 12], [40, 260, 2, 20], [50, 400, 2, 30], [60, 560, 2, 40], [999, 700, 2, 50]] : [[10, 20, 0, 3], [15, 40, 0, 4], [20, 60, 0, 6], [25, 100, 1, 8], [30, 150, 1, 10], [40, 200, 1, 14], [50, 320, 2, 25], [999, 480, 2, 40]];
     const r = t.find((x) => o <= x[0])!; e.fine = r[1]; e.flens = r[2]; e.points = r[3]; e.detail = `${Math.round(kmh)} km/h bei erlaubten ${limit}`;
   }
@@ -269,6 +272,28 @@ export class Examiner {
     if (this.held('fern', this.state.high && this.opt.dark > 0.4 && oncoming, 2.5, dt)) this.fault('fernlicht');
     if (this.held('sonder', !!amb, 7, dt)) this.fault('sonder');
     if (e) { const L = e.center.length; const arm = this.dir === 1 ? e.armB : e.armA; if (this.held('lang', car.running && !ahead && behind && Math.abs(v) * 3.6 < this.limit * 0.5 && this.along < L - (arm.ctrl === 'main' ? 20 : 65) && this.along > 30 && !this.obstacleAhead(e, this.dir, this.along), 12, dt)) this.fault('langsam'); }
+  }
+
+  /** the lane to the right has been free for a while */ rightFree = false;
+  private side = new WeakMap<Vehicle, number>();
+  /** Keep right, no overtaking on the right, no stopping. */
+  private motorway(dt: number, v: number) {
+    const e = this.edge; const on = isBab(e) && !this.junction && this.dir === 1 && this.lane >= 0; this.rightFree = false;
+    if (!on) { this.timers.set('rechts', 0); this.timers.set('halt', 0); return; }
+    const { car, traffic } = this; const ca = Math.cos(car.a); const sa = Math.sin(car.a); const joining = e!.def.extra === 'auf' && this.lane === 2; const W = e!.prof.laneW;
+    let right = false; let jam = false; const myLat = e!.center.project(car.x, car.z).lat;
+    for (const o of traffic.vehicles) {
+      const dx = o.x - car.x; const dz = o.z - car.z; if (Math.abs(dx) + Math.abs(dz) > 220) { this.side.delete(o); continue; }
+      if (Math.cos(o.a - car.a) < 0.9) continue;
+      const f = dx * ca + dz * sa; const k = e!.center.project(o.x, o.z); const r = k.s > 0.1 && k.s < e!.center.length - 0.1 ? k.lat - myLat : -dx * sa + dz * ca;
+      if (r > W * 0.5 && r < W * 1.6 && f > -25 && f < 130) right = true;
+      if (Math.abs(r) < 2 && f > 0 && f < 45 && o.v < 4) jam = true;
+      const was = this.side.get(o); this.side.set(o, f);
+      if (was !== undefined && was > 0 && f <= 0 && r < -W * 0.5 && r > -W * 1.6 && o.v > 60 / 3.6 && v > o.v + 5.6 && !joining) this.fault('rechtsUeber');
+    }
+    this.rightFree = this.lane === 0 && !right && e!.def.extra !== 'auf' && this.time - this.laneT > 3;
+    if (this.held('rechts', this.rightFree && v > 15, 9, dt)) { this.fault('rechtsfahren'); this.timers.set('rechts', 0); }
+    if (this.held('halt', Math.abs(v) < 1.2 && !jam && !(joining && this.along > e!.center.length - 70), 4, dt)) this.fault('haltBab');
   }
 
   private lastPraise = -99;

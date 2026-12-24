@@ -6,7 +6,8 @@ import { asphalt, canvas, grass, leaves, paving, plaster, roofTiles, shops, text
 import { clamp, rng, wrap, type P2 } from '../sim/path';
 import type { Signals } from '../sim/signals';
 import { LANDMARK_LABELS, LANDMARK_SIZE, building, landmark, type Landmark, type Style } from './buildings';
-import { ISLAND_R, PARK_W, RING_R, type Arm, type Crossing, type Edge, type Network } from './network';
+import { BAB_LEN, babAt } from './map';
+import { ISLAND_R, PARK_W, RING_R, noWalk, type Arm, type Crossing, type Edge, type Network } from './network';
 import { lampPost, prop, type PropKind } from './props';
 
 export interface Box2 { x: number; z: number; a: number; hl: number; hw: number }
@@ -107,6 +108,45 @@ export class Town {
     M.grid(mat, pts, false, (i, j) => uvs[i][j]);
   }
   /** Vertical kerb face; facing the street. */
+  /** Does something of the other motorway parts or roads lie here? */
+  private taken(e: Edge, p: P2, r: number) { return this.net.edges.some((o) => o !== e && noWalk(o.def.cls) && o.center.project(p.x, p.z).d < o.hw + r); }
+  /** Two or three lanes, hard shoulder, guard rails; also the slip roads. */
+  private motorway(e: Edge) {
+    const { hw, center, prof, def } = e; const L = center.length; const bab = def.cls === 'bahn'; const M = this.M; const sh = bab ? 2.75 : 0.9; const li = 0.8;
+    M.color('#b4b4b4'); this.strip('asphalt', e, 0, L, -hw - li, hw + sh, 0);
+    for (let s = 0; s < L - 0.1; s += 8) { const t = Math.min(L, s + 8); const m = (s + t) / 2;
+      if (!this.taken(e, center.at(m, -hw - li - 1.5), 1.5)) { M.color('#ffffff'); this.strip('grass', e, s, t, -hw - li - 3, -hw - li, -0.06, 0, 1 / 7); }
+      if (!this.taken(e, center.at(m, hw + sh + 1.5), bab ? 1.5 : 3.5)) { M.color('#ffffff'); this.strip('grass', e, s, t, hw + sh, hw + sh + 3, 0, -0.06, 1 / 7); }
+      if (bab) for (const [lat, clear] of [[-hw - li - 0.9, 2], [hw + sh + 0.7, 5.5]] as const) { // guard rails
+        if (this.taken(e, center.at(m, lat), clear)) continue; const side = Math.sign(lat); const p = center.at(s, lat); const q = center.at(t, lat); const c = center.at(m, lat); this.at(c);
+        this.place(p.x, 0, p.z, p.a); M.color('#8f979b').box('metal', -0.05, 0, -0.05, 0.05, 0.72, 0.05); M.set(new THREE.Matrix4()).color('#b9c0c4');
+        const a: V3[] = [[p.x, 0.42, p.z], [q.x, 0.42, q.z], [q.x, 0.75, q.z], [p.x, 0.75, p.z]]; M.quad('metal', a[0], a[1], a[2], a[3]); M.quad('metal', a[1], a[0], a[3], a[2]); void side;
+        this.boxes.push({ x: c.x, z: c.z, a: c.a, hl: (t - s) / 2, hw: 0.12 });
+      }
+    }
+    this.mark(e, 0, L, -hw + 0.05, 0.2); if (!def.extra) this.mark(e, 0, L, hw - 0.05, 0.3); else this.mark(e, 0, L, hw - 0.05, 0.2);
+    if (bab) { this.dashed(e, 3, L, -hw + prof.laneW, 6, 12, 0.15); if (def.extra) this.dashed(e, 0, L, hw - prof.laneW, 6, 6, 0.3); }
+    if (def.extra === 'ab') for (const s of [60, 150]) this.exitArrow(e, s, hw - prof.laneW / 2);
+    for (let s = 20; s < L; s += 50) { const p = center.at(s, hw + sh + 0.35); if (this.taken(e, p, 1)) continue; this.at(p); this.place(p.x, 0, p.z, p.a); M.color('#f4f4f0').box('plain', -0.06, 0, -0.04, 0.06, 1, 0.04, 'y').color('#151515').box('plain', -0.065, 0.72, -0.045, 0.065, 0.9, 0.045); }
+    // signs
+    const face = (s: number) => center.at(s).a + Math.PI; const P = (s: number, d = sh + 1.8) => center.at(s, hw + d);
+    if (!bab) {
+      if (e.b.def.kind === 'bab') { this.sign('autobahn', P(14, 1.7), face(14), 1.7); this.sign('t60', P(40, 1.6), face(40)); } else {
+        this.sign('t60', P(12, 1.7), face(12)); this.sign('t60', P(12, -2 * hw - 1.7), face(12)); this.sign('autobahnEnde', P(L - 90, 1.7), face(L - 90), 1.7); this.sign('vorfahrtGewaehren', P(L - 2, 0.9), face(L - 2)); this.markYield(e, L);
+        for (const l of [-hw - 0.9, hw + 0.9]) this.sign('einfahrtVerboten', center.at(L - 2.5, l), face(L - 2.5) + Math.PI);
+      }
+      return;
+    }
+    if (def.a[0] === 'E') { const n = def.b === 'KN' ? 'N' : 'S'; this.sign('t130', P(40), face(40), 2.2); this.big(`vor${n}1` as SignId, P(L - 715), face(L - 715)); this.big(`vor${n}5` as SignId, P(L - 215), face(L - 215)); for (const k of [3, 2, 1]) this.beacon(P(L - 100 * k, sh + 0.4), face(L - 100 * k), k); }
+    if (def.extra === 'ab') { this.big(def.b === 'XN' ? 'abN' : 'abS', P(20), face(20)); }
+    if (def.a[0] === 'X') { const p = center.at(16, hw + 5.2); this.sign('ausfahrt', p, face(16), 1.6); }
+    if (def.remote) for (let s = 300; s < L; s += 700) this.sign('t130', P(s), face(s), 2.2);
+  }
+  private markYield(e: Edge, L: number) { const w = e.hw - 0.2; this.M.color('#e9e9e4'); for (let k = 0; k < 4; k++) this.strip('mark', e, L - 1.2, L - 0.8, -w + (k * 2 * w) / 4 + 0.12, -w + ((k + 1) * 2 * w) / 4 - 0.12, 0.013); }
+  private big(id: SignId, p: P2, face: number) { const [w] = SIGN_SIZE[id]!; const q = { x: p.x + Math.sin(face) * 1.6, z: p.z - Math.cos(face) * 1.6 }; this.sign(id, q, face, 1.9, false); for (const k of [-0.36, 0.36]) { const t = { x: q.x - Math.sin(face) * w * k, z: q.z + Math.cos(face) * w * k }; this.place(t.x, 0, t.z, face); this.M.color('#8f979b').cyl('plain', 0.07, 0, 4.6, 8, 0.07, false); this.discs.push({ ...t, r: 0.15 }); } }
+  private beacon(p: P2, face: number, n: number) { this.at(p); this.place(p.x, 0, p.z, face); const M = this.M; M.color('#f4f4f2').box('plain', -0.18, 0.25, -0.03, 0.18, 1.5, 0.03, 'y').color('#8f979b').box('plain', -0.04, 0, -0.03, 0.04, 0.25, 0.03); M.color('#154889'); for (let i = 0; i < n; i++) { const y = 0.45 + i * 0.32; M.quad('plain', [-0.18, y + 0.18, 0.035], [0.18, y, 0.035], [0.18, y + 0.16, 0.035], [-0.18, y + 0.34, 0.035]); } }
+  private exitArrow(e: Edge, s: number, lat: number) { this.onLane(e, s, lat, 1); this.M.color('#e9e9e4'); this.flat([[-0.1, -3], [0.1, -3], [0.1, 1], [-0.1, 1]]); this.flat([[-0.1, 1], [0.1, 1.2], [-0.9, 2.6], [-1.05, 2.4]]); this.flat([[-0.6, 2.0], [-1.4, 3.4], [-1.45, 1.9]]); }
+
   private kerb(e: Edge, s0: number, s1: number, lat: number, side: number) {
     const n = Math.max(1, Math.ceil((s1 - s0) / 4));
     const pts: V3[][] = [[], []];
@@ -123,6 +163,7 @@ export class Town {
     const L = center.length;
     const M = this.M;
     M.color(def.cls === 'tramstr' ? '#c9c4bb' : def.cls === 'wohn' || def.cls === 'einbahn' ? '#d2d0cc' : '#bcbbba');
+    if (def.cls === 'bahn' || def.cls === 'rampe') { this.motorway(e); return; }
     if (def.cls === 'tramstr' || def.cls === 'einbahn') this.strip('cobble', e, 0, L, -hw, hw, 0, 0, 1 / 3);
     else if (def.cls !== 'gleis') this.strip('asphalt', e, 0, L, -hw, hw, 0);
     if (prof.tram) this.tracks(e);
@@ -294,7 +335,7 @@ export class Town {
       poly.push(l);
       const inner = this.net.corner(n, p, q, p.edge.hw, q.edge.hw, 6);
       poly.push(...inner);
-      const soft = (x: Edge) => x.def.cls === 'land' || x.def.cls === 'gleis';
+      const soft = (x: Edge) => noWalk(x.def.cls);
       const outer = this.net.corner(n, p, q, p.edge.outer, q.edge.outer, 1.2);
       const verge = this.net.corner(n, p, q, p.edge.outer + 2, q.edge.outer + 2, 0.6);
       const row = (a: P2[], y: number) => a.map((c) => [c.x, y, c.z] as V3);
@@ -312,6 +353,17 @@ export class Town {
     if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
     const sc = 1 / 6;
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [])) M.tri(cobble ? 'cobble' : 'asphalt', [pts[a].x, 0, pts[a].y], [pts[c].x, 0, pts[c].y], [pts[b].x, 0, pts[b].y], [[pts[a].x * sc, pts[a].y * sc], [pts[c].x * sc, pts[c].y * sc], [pts[b].x * sc, pts[b].y * sc]]);
+    if (n.def.kind === 'bab') { // shoulders and lines run on; the gore between motorway and slip road is paved, too
+      M.set(new THREE.Matrix4()); const line = (c: Network['conns'][0], lat: number, w: number, on = 99) => { M.color('#e9e9e4'); for (let s = 0; s < Math.min(on, c.path.length); s += 2) { const t = Math.min(s + 2, c.path.length); const q = [c.path.at(s, lat - w / 2), c.path.at(s, lat + w / 2), c.path.at(t, lat + w / 2), c.path.at(t, lat - w / 2)].map((p) => [p.x, 0.012, p.z] as V3); M.quad('mark', q[0], q[1], q[2], q[3]); } };
+      const pave = (c: Network['conns'][0], a: number, b: number) => { M.color('#b4b4b4'); for (let s = 0; s < c.path.length; s += 2) { const t = Math.min(s + 2, c.path.length); const q = [c.path.at(s, a), c.path.at(s, b), c.path.at(t, b), c.path.at(t, a)]; M.quad('asphalt', ...(q.map((p) => [p.x, 0, p.z]) as [V3, V3, V3, V3]), [q[0].x * 1 / 6, q[0].z * 1 / 6, q[2].x * 1 / 6, q[2].z * 1 / 6]); } };
+      const joins = n.arms.some((x) => x.edge.def.cls === 'rampe');
+      for (const c of n.conns) { const w = c.from.edge.prof.laneW / 2; const slip = c.from.edge.def.cls === 'rampe' || c.to.edge.def.cls === 'rampe';
+        if (slip) { pave(c, -w, w + 1.8); line(c, w - 0.1, 0.2); line(c, -w + 0.05, 0.3, 99); continue; }
+        if (c.from.idx === 0) { pave(c, -w - 0.8, w); line(c, -w + 0.05, 0.2); }
+        if (c.from.idx === 1 && c.to.idx === 1) { pave(c, -w, w + (joins ? 0 : 2.75)); if (!joins) line(c, w - 0.05, 0.3); }
+      }
+      return;
+    }
     if (n.def.kind === 'plain') { // lines run on through bends
       for (const c of n.conns) if (c.from.idx === 0 && c.armIn === n.arms[0]) { const w = c.from.edge.prof.laneW / 2; for (let s = 0; s < c.path.length; s += 1) { const a = c.path.at(s, -w - 0.06); const b = c.path.at(s, -w + 0.06); const d = c.path.at(s + 1, -w + 0.06); const f = c.path.at(s + 1, -w - 0.06); M.color('#e9e9e4').quad('mark', [a.x, 0.012, a.z], [b.x, 0.012, b.z], [d.x, 0.012, d.z], [f.x, 0.012, f.z]); } }
     }
@@ -348,6 +400,7 @@ export class Town {
     for (const e of this.net.edges) {
       const L = e.center.length;
       for (const dir of [1, -1] as const) {
+        if (e.def.cls === 'bahn' || e.def.cls === 'rampe') continue;
         if (e.def.cls === 'gleis') { const to = dir === 1 ? e.b : e.a; if (to.def.kind === 'end') { const p = e.center.at(dir === 1 ? 5 : L - 5, dir * 3.9); this.sign('einfahrtVerboten', p, e.center.at(5).a + (dir === 1 ? Math.PI : 0)); } continue; }
         const P = (s: number, extra = 0.55) => e.center.at(dir === 1 ? s : L - s, dir * (e.hw + extra));
         const face = (s: number) => e.center.at(dir === 1 ? s : L - s).a + (dir === 1 ? Math.PI : 0);
@@ -372,8 +425,8 @@ export class Town {
         if (e.def.cls === 'tramstr') { this.sign('t30', P(10), face(10), 2.2); }
         if (e.def.cls === 'haupt' && others.some((o) => o.def.cls === 'ring')) this.sign('t50', P(10), face(10));
         if (e.def.cls === 'land') {
-          if (e.limit === 100) { this.sign('ortEnde', P(4, 1.4), face(4), 1.6); this.sign('t100', P(18, 1), face(18)); this.sign('kurve', P(L * 0.28, 1), face(L * 0.28)); } else if (from.node.def.kind === 'plain') { this.sign('ort', P(5, 1.4), face(5), 1.6); }
-          if (e.limit === 100) this.sign('t70', P(L - 60, 1), face(L - 60));
+          if (e.limit === 100 && from.node.def.kind === 'plain') { this.sign('ortEnde', P(4, 1.4), face(4), 1.6); this.sign('t100', P(18, 1), face(18)); this.sign('kurve', P(L * 0.28, 1), face(L * 0.28)); } else if (from.node.def.kind === 'plain') { this.sign('ort', P(5, 1.4), face(5), 1.6); }
+          if (e.limit === 100 && to.node.def.kind === 'plain') this.sign('t70', P(L - 60, 1), face(L - 60));
         }
         if (e.def.school) { this.sign('kinder', P(26), face(26)); this.sign('kinder', P(L * 0.8), face(L * 0.8)); }
         if (e.def.park && e.def.park[dir === 1 ? 0 : 1]) this.sign('parken', P(13.4, 0.5), face(13.4) + 0.3, 2.3);
@@ -382,7 +435,7 @@ export class Town {
     }
     // street names at one corner of every junction
     for (const n of this.net.nodes) {
-      if (n.arms.length < 3) continue;
+      if (n.arms.length < 3 || n.def.kind === 'bab') continue;
       for (const i of n.def.kind === 'signal' ? [0, 2] : [0]) {
         const p = n.arms[i % n.arms.length]; const q = n.arms[(i + 1) % n.arms.length]; if (!q || p.edge.def.cls === 'gleis' || q.edge.def.cls === 'gleis') continue;
         const c = this.net.corner(n, p, q, p.edge.outer - 0.5, q.edge.outer - 0.5, 1); const m = c[Math.floor(c.length / 2)];
@@ -512,11 +565,11 @@ export class Town {
     const r = rng(9); const M = this.M;
     const trees: { x: number; z: number; k: number; s: number; y: number }[] = [];
     for (const e of this.net.edges) {
-      if (e.def.cls === 'gleis') continue;
+      if (e.def.cls === 'gleis' || e.def.cls === 'bahn' || e.def.cls === 'rampe') continue;
       const L = e.center.length;
       const near = (s: number, d: number) => e.crossings.some((c) => Math.abs(c.s - s) < d);
       if (e.def.cls === 'land') {
-        for (let s = 14; s < L; s += 13) for (const side of [1, -1]) if (r() < 0.75) { const p = e.center.at(s + r() * 4, side * (e.hw + 3.6 + r())); trees.push({ ...p, k: 1, s: 0.95 + r() * 0.4, y: -0.05 }); this.discs.push({ x: p.x, z: p.z, r: 0.35 }); }
+        for (let s = 14; s < L; s += 13) for (const side of [1, -1]) if (r() < 0.75) { const p = e.center.at(s + r() * 4, side * (e.hw + 3.6 + r())); if (this.net.edges.some((o) => o.def.cls === 'rampe' && o.center.project(p.x, p.z).d < 6)) continue; trees.push({ ...p, k: 1, s: 0.95 + r() * 0.4, y: -0.05 }); this.discs.push({ x: p.x, z: p.z, r: 0.35 }); }
         if (e.def.practice) for (let i = 0; i < 260; i++) { const side = r() < 0.5 ? 1 : -1; const p = e.center.at(r() * L, side * (e.hw + 14 + r() * 90)); trees.push({ ...p, k: Math.floor(r() * 3), s: 0.7 + r() * 0.8, y: -0.05 }); }
         continue;
       }
@@ -556,6 +609,12 @@ export class Town {
       trees.push({ x, z, k: Math.floor(r() * 3), s: 0.7 + r() * 0.7, y: -0.05 });
       if (inTown) this.discs.push({ x, z, r: 0.3 });
     }
+    // woods along the motorway
+    for (let i = 0; i < 1100; i++) {
+      const q = babAt(r() * BAB_LEN, r() < 0.5 ? 40 + r() * 70 : -28 - r() * 70); if (Math.sin(q.x * 0.011) + Math.cos(q.z * 0.013) + r() * 0.8 < 0.2) continue;
+      if (this.net.edges.some((e) => e.full.project(q.x, q.z).d < e.outer + 8)) continue;
+      trees.push({ x: q.x, z: q.z, k: Math.floor(r() * 3), s: 0.8 + r() * 0.7, y: -0.05 });
+    }
     const hues: [number, number, number][] = [[112, 142, 58], [92, 128, 56], [138, 152, 74]];
     const bark = new THREE.MeshStandardMaterial({ color: 0x5d4c3c, roughness: 1 });
     hues.forEach((hue, k) => {
@@ -575,8 +634,7 @@ export class Town {
 
   private ground() {
     const M = this.M.set(new THREE.Matrix4()); M.color('#ffffff');
-    for (let x = -2000; x < 2000; x += 200) for (let z = -1800; z < 1200; z += 200) {
-      if (z >= -1000 && (x < -1200 || x >= 1200)) continue;
+    for (let x = -2000; x < 2000; x += 200) for (let z = -1800; z < 1600; z += 200) {
       M.prefix = 'ground|'; const field = x < -480 || x > 460 || z < -400 || z > 380;
       M.color(field ? ['#f2e2a0', '#e0eec4', '#ffffff', '#d9cf9a'][Math.abs((x / 200) * 3 + z / 200) % 4 | 0] : '#ffffff');
       const u = 1 / 7; M.quad('grass', [x, -0.07, z + 200], [x + 200, -0.07, z + 200], [x + 200, -0.07, z], [x, -0.07, z], [x * u, (z + 200) * u, (x + 200) * u, z * u]);

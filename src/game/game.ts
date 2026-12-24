@@ -14,7 +14,7 @@ import { Path, approach, clamp, lerp, rng, wrap } from '../sim/path';
 import { SIZES, Traffic, type Person, type PlayerBody } from '../sim/traffic';
 import { drawCluster, drawNavi } from '../ui/dash';
 import type { Sound } from '../audio/sound';
-import type { Bay, Edge, Network } from '../world/network';
+import { isBab, type Bay, type Edge, type Network } from '../world/network';
 import { overlap, type Box2, type Town } from '../world/town';
 import { ClutchLesson } from './clutch';
 import type { Input } from './input';
@@ -148,7 +148,7 @@ export class Game {
     this.route(parseSpot(this.net, code), from);
     if (this.stage === 0) this.sound.say('n_start');
   }
-  private route(spot: Spot, from: { edge: Edge; dir: 1 | -1; along: number }) { this.navi!.setTarget(spot, from); const p = spotPose(spot); this.marker.position.set(p.x, 0, p.z); this.marker.visible = true; }
+  private route(spot: Spot, from: { edge: Edge; dir: 1 | -1; along: number }) { this.navi!.setTarget(spot, from); const p = spotPose(spot); this.marker.position.set(p.x, isBab(spot.edge) ? -50 : 0, p.z); this.marker.visible = true; }
   /** Destination picked on the map in free driving; null = just drive. */
   setDestination(spot: Spot | null): boolean {
     const navi = this.navi!; const ex = this.examiner!; this.finishT = 0; if (!spot) { navi.clear(); this.marker.visible = false; return true; }
@@ -235,6 +235,7 @@ export class Game {
       if (ex.along + half > gate.s0 && ex.along < gate.s1) return { key: 'W', text: 'Links an der Baustelle vorbei', sub: 'Danach mit D wieder auf die rechte Seite.' };
     }
     if (v * 3.6 > ex.limit + 4) return { key: 'S', text: 'Bremsen', sub: `Hier sind ${ex.limit} km/h erlaubt.` };
+    { const h = this.motorwayHint(e, v, side); if (h !== undefined) return h; }
     const lh = navi.laneHint(e, ex.dir, ex.lane); if (lh && gap > 25) return side(lh.startsWith('links') ? -1 : 1, 'Auf die andere Spur wechseln', true);
     if (g && g.dist < 75) {
       if (g.turn === 'left' || g.turn === 'right') { const d = g.turn === 'left' ? -1 : 1; const h = side(d, `Gleich ${d < 0 ? 'links' : 'rechts'} abbiegen: ${g.street}`, false); if (h && (h.key === 'Q' || h.key === 'E' || g.dist < 32)) return h; if (v * 3.6 > 28 && g.dist < 30) return { key: 'S', text: 'Abbremsen vor dem Abbiegen', sub: 'Mit 15 bis 20 km/h kommst du gut um die Kurve.' }; }
@@ -243,6 +244,32 @@ export class Game {
     }
     if (state.blink && !lh && !(g && g.dist < 90 && g.turn !== 'arrive')) return { key: state.blink < 0 ? 'Q' : 'E', text: 'Blinker ausschalten' };
     return null;
+  }
+  /** undefined = nothing special here, go on with the usual hints */
+  private motorwayHint(e: Edge, v: number, side: (d: -1 | 1, why: string, steer: boolean) => Hint | null): Hint | null | undefined {
+    const { car, state } = this; const ex = this.examiner!; const g = this.navi!.guide; const left = e.center.length - ex.along; const off = (): Hint => ({ key: state.blink < 0 ? 'Q' : 'E', text: 'Blinker ausschalten' });
+    if (e.def.cls === 'rampe') return isBab(e.lanes[0]?.out[0]?.to.edge) && ex.dir === 1 ? (left < 130 && state.blink !== -1 ? { key: 'Q', text: 'Links blinken', sub: 'Gleich beginnt der Beschleunigungsstreifen.' } : null) : left < 150 ? undefined : state.blink ? off() : null;
+    if (!isBab(e) || ex.dir !== 1) return undefined;
+    if (ex.lane === 2 && e.def.extra === 'auf') {
+      if (state.blink !== -1) return side(-1, 'Du willst nach links auf die Autobahn.', false);
+      if (v < 22 && left > 90) return { key: 'W', text: 'Halten: kräftig Gas geben', sub: 'Auf dem Beschleunigungsstreifen auf etwa 100 km/h kommen.' };
+      const lane = e.lanes.find((l) => l.idx === 1)!; const free = this.traffic!.gapFree(this.traffic!.onLane(lane, lane.path.project(car.x, car.z).s, this.player), v, car.spec.length / 2, true);
+      return free ? side(-1, 'Neben dir ist frei: zügig einfädeln.', true) : left < 60 ? { key: 'S', text: 'Bremsen und Lücke abwarten', sub: 'Der Streifen ist gleich zu Ende. Die anderen haben Vorfahrt.' } : { key: 'W', text: 'Lücke suchen, noch nicht rüber', sub: 'Neben dir fährt jemand. Tempo halten und dahinter oder davor einfädeln.' };
+    }
+    const exit = !!g && g.turn === 'right'; // the next manoeuvre is an exit
+    if (exit && g.dist < 290) {
+      if (ex.lane < 2) return e.def.extra === 'ab' ? side(1, 'Auf den Ausfahrstreifen wechseln.', true) : ex.lane === 0 ? side(1, 'Gleich kommt deine Ausfahrt.', true) : null;
+      return v * 3.6 > 64 && (v * v - 277) / 5 > left - 45 ? { key: 'S', text: 'Jetzt bremsen', sub: 'In der Ausfahrt sind 60 km/h erlaubt, und sie macht eine Kurve.' } : null;
+    }
+    if (exit && g.dist < 900 && ex.lane === 0 && ex.rightFree) return side(1, 'Früh nach rechts, deine Ausfahrt kommt bald.', true);
+    if (ex.lane === 2) return side(-1, 'Dieser Streifen führt von der Autobahn herunter.', true);
+    if (ex.rightFree) return side(1, 'Rechts ist frei: Die linke Spur ist nur zum Überholen.', true);
+    const mine = e.lanes.find((l) => l.idx === ex.lane); const slow = mine && this.traffic!.onLane(mine, mine.path.project(car.x, car.z).s, this.player).find(([d, ov]) => d > 0 && d < 30 + v * 1.8 && ov < 31);
+    if (slow && ex.lane === 1 && v > slow[1] - 1) {
+      const lane = e.lanes.find((l) => l.idx === 0)!; if (this.traffic!.gapFree(this.traffic!.onLane(lane, lane.path.project(car.x, car.z).s, this.player), v, car.spec.length / 2)) return side(-1, 'Vor dir fährt jemand langsamer. Links ist frei zum Überholen.', true);
+      return { key: 'S', text: 'Abstand halten', sub: 'Mindestens der halbe Tacho in Metern. Links ist gerade besetzt.' };
+    }
+    return state.blink ? off() : v < 25 && !slow ? { key: 'W', text: 'Halten: Gas geben', sub: 'Auf der Autobahn sind 130 km/h erlaubt.' } : null;
   }
   private stopArm: unknown = null;
   private stoppedAt(arm: unknown, v: number, gap: number) { if (v < 0.15 && gap < 3) this.stopArm = arm; return this.stopArm === arm; }
@@ -368,7 +395,10 @@ export class Game {
       const { w, good, secured } = this.bayPose(); (this.bayMark.material as THREE.MeshBasicMaterial).color.set(good ? 0x35c464 : 0x2f7dff);
       if (good && Math.abs(car.v) < 0.05) { this.finishT += dt; if (this.finishT > 0.6 && !secured && this.finishT % 6 < 0.6 + dt && this.finishT % 6 >= 0.6) this.ui.toast('info', 'Steht gut! Jetzt sichern.', car.spec.drive === 'manual' ? 'Handbremse anziehen (Leertaste)' : 'P einlegen'); if (secured && this.finishT > 0.5) { this.note = `Abstand zur Mitte der Lücke: ${Math.round(Math.abs(w) * 100)} cm`; this.end(true, 'Eingeparkt'); } } else this.finishT = 0;
     } else if (navi.target && this.marker.visible) {
-      const d = Math.hypot(car.x - this.marker.position.x, car.z - this.marker.position.z);
+      const d = Math.hypot(car.x - this.marker.position.x, car.z - this.marker.position.z); const tg = navi.target;
+      if (isBab(tg.edge)) { // nobody stops on a motorway: passing by is enough
+        if (ex.edge === tg.edge && ex.along > tg.s) { this.sound.goodTone(); if (m.special === 'free') { this.ui.toast('good', 'Ziel erreicht', 'Mit M suchst du dir ein neues aus.'); this.setDestination(null); } else { this.stage++; if (this.stage >= m.to.length) this.end(true, 'Ziel erreicht'); else { this.ui.toast('good', 'Gut eingefädelt', 'Bleib rechts, überhole links. Die Ausfahrt kommt in knapp zwei Kilometern.'); this.nextTarget(); } } }
+      } else
       if (d < 9 && Math.abs(car.v) < 0.15) { this.finishT += dt; if (this.finishT > 0.6) { this.finishT = 0; this.stage++; this.sound.say('n_ziel'); if (m.special === 'free') { this.ui.toast('good', 'Ziel erreicht', 'Mit M suchst du dir ein neues aus.'); this.sound.goodTone(); this.setDestination(null); } else if (this.stage >= m.to.length) this.end(true, 'Ziel erreicht'); else { this.ui.toast('good', `Ziel ${this.stage} von ${m.to.length} erreicht`, 'Weiter geht es zum nächsten Ziel.'); this.sound.goodTone(); this.nextTarget(); } } } else this.finishT = 0;
     }
     spec.t += dt;
