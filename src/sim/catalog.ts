@@ -62,7 +62,7 @@ export const CLUTCH_SAY: Record<string, string> = {
   bremsen: 'Jetzt langsamer werden. Bremse auf ungefähr zwanzig.',
   runter: 'Für wenig Tempo brauchst du einen kleineren Gang. Kupplung treten und zurück in den zweiten.',
   halt: 'Kurz vor dem Anhalten die Kupplung treten, sonst geht der Motor aus.',
-  aus: 'Abgewürgt. Das ist nicht schlimm. Leerlauf einlegen und neu starten.',
+  aus: 'Abgewürgt. Das ist nicht schlimm. Kupplung treten und neu starten.',
   allein: 'Super! Und jetzt machst du das Ganze noch einmal allein.',
 };
 export const COACH_SAY: Record<string, string> = {

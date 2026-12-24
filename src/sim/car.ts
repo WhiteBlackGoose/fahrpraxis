@@ -49,6 +49,7 @@ export class Car {
     if (this.running) { this.running = false; this.events.push('stop'); return; }
     if (this.spec.drive === 'ev') { this.running = true; this.events.push('start'); return; }
     if (this.spec.drive === 'auto' && this.selector !== 'P' && this.selector !== 'N') { this.events.push('startfail'); return; }
+    if (this.spec.drive === 'manual' && !this.autoClutch && this.clutchPedal < 0.5) { this.events.push('startfail'); return; } // the starter is locked until the clutch is down
     if (this.cranking <= 0) this.cranking = 0.85;
   }
 
@@ -77,10 +78,12 @@ export class Car {
     return true;
   }
 
+  /** the clutch was let go in one go */ private dumped = false;
   toggleHandbrake() { this.handbrake = !this.handbrake; this.events.push('handbrake'); }
 
   step(dt: number, c: Controls) {
     const { spec } = this;
+    if (c.clutch > 0.8) this.dumped = false; else if ((this.clutchPedal > 0.72 && c.clutch < 0.22) || (this.clutchPedal < 0.72 && c.clutch > 0.2 && this.clutchPedal - c.clutch > 1.3 * dt)) this.dumped = true;
     this.clutchPedal = c.clutch;
     this.gas = c.gas;
     this.brake = c.brake;
@@ -152,6 +155,9 @@ export class Car {
       force = this.combustion(h);
     }
 
+    // without gas the car only creeps off gently
+    if (spec.drive !== 'manual' && this.gas < 0.1 && sp < 3 && force * this.v >= 0) { const soft = spec.mass * (0.42 * clamp((2.1 - sp) / 0.6, 0, 1) + this.gas * 30); force = clamp(force, -soft, soft); }
+
     // brakes and rolling resistance oppose the motion
     const grip = spec.grip * 9.81 * (1 - 0.3 * this.wet);
     let stop = this.brake * 10.5 * spec.brakeFeel;
@@ -207,7 +213,9 @@ export class Car {
       if (ratio !== 0 && bite > 0) {
         const total = ratio * spec.final;
         const wg = (this.v / R) * total;
-        const cap = spec.clutchNm! * bite * bite * bite * 1.3;
+        let cap = spec.clutchNm! * bite * bite * bite * 1.3;
+        // released gently and without gas: let it slip, so that the car creeps off slowly
+        if (!this.dumped && this.gas < 0.1 && this.brake < 0.05 && Math.abs(this.gear) === 1 && we > wg && wg > -5) cap = Math.min(cap, (spec.mass * (0.42 + this.gas * 30) * R) / Math.abs(total) / 0.93);
         const eq = spec.mass * (R / total) * (R / total); // car mass seen by the crank
         const red = (spec.inertia * eq) / (spec.inertia + eq);
         const t = clamp(((we - wg) * red) / h * 0.35 + te * 0.5, -cap, cap);

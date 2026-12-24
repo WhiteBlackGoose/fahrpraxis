@@ -61,12 +61,15 @@ export const NODES: NodeDef[] = [
   { id: 'E6', x: 398, z: 262, kind: 'plain' },
   { id: 'L1', x: 272, z: 366, kind: 'plain' },
   { id: 'L2', x: -232, z: 372, kind: 'plain' },
+  // straight practice road, far away from the town
+  { id: 'U1', x: -1300, z: -1300, kind: 'end' },
+  { id: 'U2', x: 1300, z: -1300, kind: 'end' },
 ];
 
 export interface EdgeDef {
   a: string; b: string; cls: RoadClass; name: string; via?: P2[]; limit?: number;
   /** parking bays on [right side of a→b, left side] */ park?: [boolean, boolean];
-  zebra?: number[]; trees?: boolean; works?: boolean; school?: boolean; tramstop?: number; use?: 'stadt' | 'wohnen' | 'villen' | 'markt' | 'gewerbe' | 'feld';
+  zebra?: number[]; trees?: boolean; works?: boolean; practice?: boolean; school?: boolean; tramstop?: number; use?: 'stadt' | 'wohnen' | 'villen' | 'markt' | 'gewerbe' | 'feld';
 }
 const P: [boolean, boolean] = [true, true];
 export const EDGES: EdgeDef[] = [
@@ -142,4 +145,5 @@ export const EDGES: EdgeDef[] = [
   { a: 'E5', b: 'L1', cls: 'land', name: 'Seestraße', use: 'feld', limit: 50 },
   { a: 'L1', b: 'L2', cls: 'land', name: 'Landstraße 27', use: 'feld', limit: 100, via: [{ x: 250, z: 470 }, { x: 110, z: 520 }, { x: -40, z: 480 }, { x: -170, z: 500 }, { x: -240, z: 440 }], trees: true },
   { a: 'L2', b: 'E2', cls: 'land', name: 'Seestraße', use: 'feld', limit: 50 },
+  { a: 'U1', b: 'U2', cls: 'land', name: 'Übungsstraße', use: 'feld', limit: 70, practice: true },
 ];

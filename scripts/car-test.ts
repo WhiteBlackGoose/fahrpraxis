@@ -8,16 +8,17 @@ for (const spec of CARS) {
   const car = new Car(spec);
   const c: Controls = { gas: 0, brake: 1, clutch: 1, steer: 0, analogSteer: false };
   const run = (s: number, f?: (t: number) => void) => { for (let t = 0; t < s; t += dt) { f?.(t); car.step(dt, c); } };
+  if (spec.drive === 'manual') { car.toggleEngine(); check(car.cranking <= 0, `${spec.id}: does not start without the clutch`); car.clutchPedal = 1; }
   car.toggleEngine(); run(1.5);
   check(car.running, `${spec.id}: starts, idle ${car.rpm.toFixed(0)}`);
   car.handbrake = false;
   if (spec.drive === 'manual') {
     car.setGear(1); c.brake = 0; c.clutch = 0; run(1);
     check(!car.running, `${spec.id}: stalls when the clutch is dumped without gas`);
-    car.v = 0; c.clutch = 1; car.toggleEngine(); run(1.5); car.events.length = 0;
+    car.v = 0; c.clutch = 1; car.step(dt, c); car.toggleEngine(); run(1.5); car.events.length = 0;
     run(3, (t) => { c.gas = 0; c.clutch = Math.max(0, 1 - t / 2.4); });
     check(car.running, `${spec.id}: pulls away on idle with a slow clutch, ${(car.v * 3.6).toFixed(1)} km/h`);
-    car.v = 0; c.clutch = 1; if (!car.running) car.toggleEngine(); run(1.5);
+    car.v = 0; c.clutch = 1; car.step(dt, c); if (!car.running) car.toggleEngine(); run(1.5);
     run(1.2, (t) => { c.gas = 0.35; c.clutch = Math.max(0, 1 - t / 0.9); });
     check(car.running && car.v > 1, `${spec.id}: normal start with gas ${(car.v * 3.6).toFixed(1)} km/h at ${car.rpm.toFixed(0)}/min`);
     c.clutch = 0; check(car.setGear(2) === false, `${spec.id}: grinds without clutch`);

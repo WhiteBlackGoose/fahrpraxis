@@ -517,6 +517,7 @@ export class Town {
       const near = (s: number, d: number) => e.crossings.some((c) => Math.abs(c.s - s) < d);
       if (e.def.cls === 'land') {
         for (let s = 14; s < L; s += 13) for (const side of [1, -1]) if (r() < 0.75) { const p = e.center.at(s + r() * 4, side * (e.hw + 3.6 + r())); trees.push({ ...p, k: 1, s: 0.95 + r() * 0.4, y: -0.05 }); this.discs.push({ x: p.x, z: p.z, r: 0.35 }); }
+        if (e.def.practice) for (let i = 0; i < 260; i++) { const side = r() < 0.5 ? 1 : -1; const p = e.center.at(r() * L, side * (e.hw + 14 + r() * 90)); trees.push({ ...p, k: Math.floor(r() * 3), s: 0.7 + r() * 0.8, y: -0.05 }); }
         continue;
       }
       const old = e.def.use === 'markt' || e.def.cls === 'einbahn';
@@ -574,7 +575,8 @@ export class Town {
 
   private ground() {
     const M = this.M.set(new THREE.Matrix4()); M.color('#ffffff');
-    for (let x = -1200; x < 1200; x += 200) for (let z = -1000; z < 1200; z += 200) {
+    for (let x = -2000; x < 2000; x += 200) for (let z = -1800; z < 1200; z += 200) {
+      if (z >= -1000 && (x < -1200 || x >= 1200)) continue;
       M.prefix = 'ground|'; const field = x < -480 || x > 460 || z < -400 || z > 380;
       M.color(field ? ['#f2e2a0', '#e0eec4', '#ffffff', '#d9cf9a'][Math.abs((x / 200) * 3 + z / 200) % 4 | 0] : '#ffffff');
       const u = 1 / 7; M.quad('grass', [x, -0.07, z + 200], [x + 200, -0.07, z + 200], [x + 200, -0.07, z], [x, -0.07, z], [x * u, (z + 200) * u, (x + 200) * u, z * u]);

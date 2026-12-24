@@ -21,7 +21,8 @@ const STEPS: Step[] = [
   { id: 'gurt', key: 'U', text: 'Anschnallen', sub: 'Dann schauen wir uns in Ruhe die Kupplung an. Hier gibt es keine Fehlerpunkte.', say: 'k_hallo', done: () => false },
   { id: 'treten', key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Getreten sind Motor und Räder getrennt. Schau rechts auf die beiden Scheiben.', say: 'k_treten', done: pressed, hold: 1.2 },
   { id: 'lassen', key: 'Umschalt links', text: 'Wieder loslassen', sub: 'Jetzt liegen die Scheiben aufeinander: Der Motor ist mit dem Getriebe verbunden.', say: 'k_lassen', done: (_, i) => i.clutch < 0.05, hold: 0.8 },
-  { id: 'start', key: 'T', text: 'Motor starten', sub: 'Es ist kein Gang drin (N, Leerlauf). Deshalb geht das ohne Kupplung.', done: (c) => c.running },
+  { id: 'start', key: 'T', text: 'Motor starten', sub: 'Die Kupplung dabei weiter halten.', done: (c) => c.running },
+  { id: 'frei', key: 'Umschalt links', text: 'Kupplung wieder loslassen', sub: 'Es ist kein Gang drin (N, Leerlauf). Deshalb darfst du das jetzt.', done: (_, i) => i.clutch < 0.05 },
   { id: 'heulen', key: 'W', text: 'Kurz Gas geben', sub: 'Der Motor dreht hoch, aber das Auto steht: Im Leerlauf kommt nichts an den Rädern an.', say: 'k_leerlauf', done: (c) => c.rpm > 1900 },
   { id: 'kuppeln', key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Merksatz: erst drücken, dann schalten. Halte sie gedrückt.', say: 'k_erst', done: pressed },
   { id: 'eins', key: '1', text: 'Jetzt in den ersten Gang', sub: 'Umschalt links dabei weiter gedrückt halten.', done: (c) => c.gear === 1, back: 'kuppeln', lost: letGo },
@@ -61,8 +62,9 @@ export class ClutchLesson {
 
   hint(c: Car, inp: Input): Hint | null {
     const s = STEPS[this.i]; if (!s) return null; const step = `Schritt ${this.i + 1} von ${STEPS.length}`;
-    if (!c.running && this.i > 3) { const why = this.note || 'Der Motor ist aus.'; if (c.cranking > 0) return null; return c.gear !== 0 ? { key: 'N', text: 'Leerlauf einlegen', sub: why, step } : { key: 'T', text: 'Motor wieder starten', sub: why, step }; }
+    if (!c.running && this.i > 3) { const why = this.note || 'Der Motor ist aus.'; if (c.cranking > 0) return null; return inp.clutch < 0.6 ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: `${why} Zum Starten muss die Kupplung getreten sein.`, step } : { key: 'T', text: 'Motor wieder starten', sub: why, step }; }
     if (this.said !== s.id) { this.said = s.id; if (s.say) this.say(s.say); }
+    if (s.id === 'start' && inp.clutch < 0.6) return { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Nur mit getretener Kupplung lässt sich der Motor starten.', step };
     if (s.id === 'allein') { // help only with the next move
       const x = (key: string, text: string): Hint => ({ key, text, sub: this.note || s.sub, step });
       if (c.gear === 0) return inp.clutch > 0.6 ? x('1', 'Ersten Gang einlegen') : x('Umschalt links', 'Jetzt du: Kupplung treten'); if (c.handbrake) return x('Leertaste', 'Handbremse lösen');

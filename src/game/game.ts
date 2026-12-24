@@ -154,12 +154,12 @@ export class Game {
   // ------------------------------------------------------------------ controls
   key(code: string) {
     if (this.mode !== 'drive') return;
-    const { car, state, sound, input } = this; const n = /^(?:Digit|Numpad)(\d)$/.exec(code);
+    const { car, state, sound } = this; const n = /^(?:Digit|Numpad)(\d)$/.exec(code);
     if (n && car.spec.drive === 'manual') { this.shift(Number(n[1])); return; }
     switch (code) {
       case 'Escape': this.ui.escape(); break; // gamepad start button
       case 'Enter': this.tour = -1; break;
-      case 'KeyT': { const was = car.running; const manualStart = car.spec.drive === 'manual' && !was; if (manualStart && input.clutch < 0.5 && car.gear !== 0 && !car.autoClutch) this.ui.toast('info', 'Kupplung treten zum Starten', 'Umschalt links halten, dann T. Oder Leerlauf einlegen (N).'); car.toggleEngine(); if (!was && car.cranking > 0) sound.starter(true); break; }
+      case 'KeyT': { const was = car.running; const manualStart = car.spec.drive === 'manual' && !was; if (manualStart && car.clutchPedal < 0.5 && !car.autoClutch) this.ui.toast('info', 'Kupplung treten zum Starten', 'Umschalt links halten, dann T.'); car.toggleEngine(); if (!was && car.cranking > 0) sound.starter(true); break; }
       case 'KeyU': state.belt = !state.belt; sound.belt(state.belt); break;
       case 'Space': car.toggleHandbrake(); break;
       case 'KeyQ': this.blink(-1); break; case 'KeyE': this.blink(1); break;
@@ -251,7 +251,7 @@ export class Game {
       this.tour = -1; this.ui.toast('info', 'Alle Tasten stehen links', 'Mit Tab blendest du die Übersicht aus und ein.');
     }
     if (!state.belt) return { key: 'U', text: 'Anschnallen' };
-    if (!car.running) { if (car.cranking > 0) return null; if (man && car.gear !== 0 && !car.autoClutch) return input.clutch < 0.6 ? { key: 'N', text: 'Leerlauf einlegen', sub: 'Dann mit T starten. Oder den Gang drin lassen, Umschalt links halten und T drücken.' } : { key: 'T', text: 'Motor starten', sub: 'Die Kupplung weiter halten.' }; if (!man && car.spec.drive === 'auto' && car.selector !== 'P' && car.selector !== 'N') return car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Danach mit P die Parkstufe einlegen, dann starten.' } : { key: 'P', text: 'Parkstufe einlegen', sub: 'Die Bremse (S) weiter halten.' }; return { key: 'T', text: car.spec.drive === 'ev' ? 'Fahrbereitschaft einschalten' : 'Motor starten' }; }
+    if (!car.running) { if (car.cranking > 0) return null; if (man && !car.autoClutch) return input.clutch < 0.6 ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Nur mit getretener Kupplung lässt sich der Motor starten.' } : { key: 'T', text: 'Motor starten', sub: 'Die Kupplung weiter halten.' }; if (!man && car.spec.drive === 'auto' && car.selector !== 'P' && car.selector !== 'N') return car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Danach mit P die Parkstufe einlegen, dann starten.' } : { key: 'P', text: 'Parkstufe einlegen', sub: 'Die Bremse (S) weiter halten.' }; return { key: 'T', text: car.spec.drive === 'ev' ? 'Fahrbereitschaft einschalten' : 'Motor starten' }; }
     if ((this.dark > 0.33 || this.wet > 0.5) && !state.low) return { key: 'B', text: 'Abblendlicht einschalten' };
     if (this.wet > 0.4 && this.wiper === 0) return { key: 'O', text: 'Scheibenwischer einschalten' };
     if (!man && car.selector === 'R') return v > 0.5 ? { key: 'S', text: 'Halten: bremsen', sub: 'Du fährst rückwärts. Für vorwärts erst anhalten, dann F drücken.' } : { key: 'F', text: 'Wieder vorwärts fahren', sub: 'Rückwärtsgang ist drin. W fährt jetzt rückwärts.' };

@@ -96,7 +96,7 @@ export class Traffic {
     const v = reuse ?? this.make(kind);
     for (let tries = 0; tries < 60; tries++) {
       const lane = this.net.lanes[Math.floor(this.rand() * this.net.lanes.length)];
-      if (lane.tram || lane.edge.def.cls === 'gleis' || lane.path.length < 45) continue;
+      if (lane.tram || lane.edge.def.cls === 'gleis' || lane.edge.def.practice || lane.path.length < 45) continue;
       if (kind === 'bike' && (lane.edge.limit > 50 || lane.edge.prof.tram)) continue;
       if ((kind === 'bus' || kind === 'truck') && lane.edge.limit < 50) continue;
       if (this.rand() > lane.path.length / 160) continue;
@@ -508,7 +508,7 @@ export class Traffic {
     if (!tram && !bike) {
       let side = 0;
       const o = v.hit;
-      if (lane && !lane.edge.prof.oneway && o && 'kind' in o && ((o as Vehicle).kind === 'bike' || v.siren) && v.s > 6 && toEnd > (v.siren ? 14 : 38)) {
+      if (lane && !lane.edge.prof.oneway && o && 'kind' in o && ((o as Vehicle).kind === 'bike' || v.siren) && v.s > 6 && toEnd > (v.siren ? 14 : 38) && (v.siren || !this.gates.has(lane.edge))) {
         if (this.oncomingFree(v, lane, v.siren ? 25 : 45)) v.pass = 1.2;
       }
       if (v.siren && o && 'player' in o && lane && this.oncomingFree(v, lane, 25)) v.pass = 1.2;
