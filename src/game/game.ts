@@ -241,6 +241,38 @@ export class Game {
   private stopArm: unknown = null;
   private stoppedAt(arm: unknown, v: number, gap: number) { if (v < 0.15 && gap < 3) this.stopArm = arm; return this.stopArm === arm; }
 
+  /** Where the car is relative to the marked bay: u forward, w to the right, ang turned to the right. */
+  private bayPose() {
+    const b = this.parkBay!; const { car } = this; const dx = car.x - b.x; const dz = car.z - b.z;
+    const u = dx * Math.cos(b.a) + dz * Math.sin(b.a); const w = -dx * Math.sin(b.a) + dz * Math.cos(b.a); const ang = wrap(car.a - b.a);
+    const secured = car.handbrake || (car.spec.drive === 'manual' ? !car.running && car.gear !== 0 : car.selector === 'P'); // engine off with a gear in holds the car, too
+    return { u, w, ang, good: Math.abs(u) < 1.1 && Math.abs(w) < 0.5 && Math.abs(ang) < 0.13, secured };
+  }
+
+  /** Reverse parking step by step. */
+  private parkHint(): Hint | null {
+    if (!this.parkBay || this.mission!.to[this.stage] !== 'BAY') return null;
+    const { car, state, input } = this; const { u, w, ang, good, secured } = this.bayPose(); const man = car.spec.drive === 'manual'; const v = Math.abs(car.v); const back = man ? car.gear < 0 : car.selector === 'R';
+    if (good) return v > 0.05 ? { key: 'S', text: 'Halten: anhalten', sub: 'Du stehst richtig in der Lücke.' } : secured ? null : man ? { key: 'Leertaste', text: 'Steht gut! Handbremse anziehen', sub: 'Damit ist das Einparken geschafft.' } : { key: 'P', text: 'Steht gut! P einlegen', sub: 'Die Bremse (S) dabei halten. Damit ist das Einparken geschafft.' };
+    if (!car.running || Math.abs(w) > 7 || u < -28 || u > 16 || Math.abs(ang) > 1.3) return null;
+    const gearBack: Hint = v > 0.3 ? { key: 'S', text: 'Halten: anhalten', sub: 'Von hier aus geht es rückwärts in die Lücke.' } : man ? (input.clutch < 0.6 && !car.autoClutch ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Danach mit R den Rückwärtsgang einlegen.' } : { key: 'R', text: 'Rückwärtsgang einlegen', sub: 'Gleich geht es langsam rückwärts in die blaue Lücke.' }) : car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Danach mit R den Rückwärtsgang einlegen.' } : { key: 'R', text: 'Rückwärtsgang einlegen', sub: 'Gleich geht es langsam rückwärts in die blaue Lücke.' };
+    const inside = w > -0.8;
+    if (car.handbrake) return { key: 'Leertaste', text: 'Handbremse lösen' };
+    if (!back) {
+      if (inside && Math.abs(u) < 4) return u > 0.9 ? gearBack : { key: ang < -0.06 ? 'D' : ang > 0.06 ? 'A' : 'W', text: 'Langsam ein Stück vor', sub: 'Stell das Auto gerade und mittig in die blaue Fläche.' };
+      if (u < 4.6) return state.blink !== 1 && u > -22 ? { key: 'E', text: 'Rechts blinken', sub: 'Du willst rechts in die blaue Lücke.' } : { key: 'W', text: 'Langsam an der Lücke vorbeifahren', sub: 'Halte neben dem Auto, das vor der Lücke steht.' };
+      return man && car.gear === 0 && v < 0.3 && input.clutch > 0.6 ? { key: 'R', text: 'Rückwärtsgang einlegen', sub: 'Die Kupplung weiter halten.' } : gearBack;
+    }
+    if (u < -1.2) return v > 0.3 ? { key: 'S', text: 'Halten: anhalten', sub: 'Weit genug zurück.' } : man ? { key: '1', text: 'Vorwärtsgang einlegen', sub: 'Umschalt links halten, dann 1. Ein Stück vor und gerade stellen.' } : { key: 'F', text: 'Vorwärtsgang D einlegen', sub: 'Die Bremse (S) dabei halten. Ein Stück vor und gerade stellen.' };
+    if (u > 5.6) return { key: 'W', text: 'Langsam rückwärts', sub: 'W ist Gas, auch rückwärts. Mit K schaust du nach hinten.' };
+    // where the car would end up if it straightened out from here at full lock
+    const sp = car.spec; const R = sp.wheelbase / Math.tan(sp.maxSteer); const end = w + (R * (1 - Math.cos(ang)) + (sp.wheelbase / 2) * Math.sin(Math.abs(ang))) * 1.05;
+    if (end < (car.steer < -0.05 ? -0.5 : -0.08) && w < -0.7 && ang > -0.8) return { key: 'D', text: 'Rückwärts und nach rechts lenken', sub: 'Ganz langsam: Das Heck schwenkt in die Lücke.' };
+    if (end < -0.5 && w < -0.7) return { key: 'W', text: 'Lenkung gerade, langsam zurück', sub: 'Noch nicht gegenlenken.' };
+    if (ang < -0.08) return { key: 'A', text: 'Gegenlenken: nach links', sub: 'Weiter langsam rückwärts, bis das Auto gerade steht.' };
+    return { key: 'S', text: 'Langsam zurück, dann anhalten', sub: 'Die Fläche wird grün, wenn du richtig stehst.' };
+  }
+
   /** What the learner should do next. */
   hint(): Hint | null {
     const { car, state, input } = this; const man = car.spec.drive === 'manual'; if (this.clutch) return this.clutch.hint(car, input); if (this.mission?.special === 'exam' || !this.opt.hints) return null;
@@ -251,6 +283,7 @@ export class Game {
       this.tour = -1; this.ui.toast('info', 'Alle Tasten stehen links', 'Mit Tab blendest du die Übersicht aus und ein.');
     }
     if (!state.belt) return { key: 'U', text: 'Anschnallen' };
+    { const r = this.parkHint(); if (r) return r; if (this.parkBay && this.mission!.to[this.stage] === 'BAY' && this.bayPose().good) return null; }
     if (!car.running) { if (car.cranking > 0) return null; if (man && !car.autoClutch) return input.clutch < 0.6 ? { key: 'Umschalt links', text: 'Halten: Kupplung treten', sub: 'Nur mit getretener Kupplung lässt sich der Motor starten.' } : { key: 'T', text: 'Motor starten', sub: 'Die Kupplung weiter halten.' }; if (!man && car.spec.drive === 'auto' && car.selector !== 'P' && car.selector !== 'N') return car.brake < 0.15 ? { key: 'S', text: 'Bremse treten und halten', sub: 'Danach mit P die Parkstufe einlegen, dann starten.' } : { key: 'P', text: 'Parkstufe einlegen', sub: 'Die Bremse (S) weiter halten.' }; return { key: 'T', text: car.spec.drive === 'ev' ? 'Fahrbereitschaft einschalten' : 'Motor starten' }; }
     if ((this.dark > 0.33 || this.wet > 0.5) && !state.low) return { key: 'B', text: 'Abblendlicht einschalten' };
     if (this.wet > 0.4 && this.wiper === 0) return { key: 'O', text: 'Scheibenwischer einschalten' };
@@ -326,10 +359,8 @@ export class Game {
     if (m.special === 'exam') { if (ex.entries.some((e) => GRAVE.includes(e.id))) return this.end(false, 'Schwerer Fahrfehler'); if (ex.points > m.max) return this.end(false, 'Zu viele Fehlerpunkte'); }
     const code = m.to[this.stage];
     if (this.parkBay && code === 'BAY') {
-      const b = this.parkBay; const dx = car.x - b.x; const dz = car.z - b.z; const u = dx * Math.cos(b.a) + dz * Math.sin(b.a); const w = -dx * Math.sin(b.a) + dz * Math.cos(b.a); const ang = Math.abs(wrap(car.a - b.a));
-      const good = Math.abs(u) < 1.1 && Math.abs(w) < 0.36 && (ang < 0.12); (this.bayMark.material as THREE.MeshBasicMaterial).color.set(good ? 0x35c464 : 0x2f7dff);
-      const secured = car.handbrake || car.selector === 'P' && car.spec.drive !== 'manual';
-      if (good && Math.abs(car.v) < 0.05) { this.finishT += dt; if (this.finishT > 0.6 && !secured && this.finishT < 0.7) this.ui.toast('info', 'Steht gut! Jetzt sichern.', car.spec.drive === 'manual' ? 'Handbremse anziehen (Leertaste)' : 'P einlegen'); if (secured && this.finishT > 0.5) { this.note = `Abstand zur Mitte der Lücke: ${Math.round(Math.abs(w) * 100)} cm`; this.end(true, 'Eingeparkt'); } } else this.finishT = 0;
+      const { w, good, secured } = this.bayPose(); (this.bayMark.material as THREE.MeshBasicMaterial).color.set(good ? 0x35c464 : 0x2f7dff);
+      if (good && Math.abs(car.v) < 0.05) { this.finishT += dt; if (this.finishT > 0.6 && !secured && this.finishT % 6 < 0.6 + dt && this.finishT % 6 >= 0.6) this.ui.toast('info', 'Steht gut! Jetzt sichern.', car.spec.drive === 'manual' ? 'Handbremse anziehen (Leertaste)' : 'P einlegen'); if (secured && this.finishT > 0.5) { this.note = `Abstand zur Mitte der Lücke: ${Math.round(Math.abs(w) * 100)} cm`; this.end(true, 'Eingeparkt'); } } else this.finishT = 0;
     } else if (navi.target && this.marker.visible) {
       const d = Math.hypot(car.x - this.marker.position.x, car.z - this.marker.position.z);
       if (d < 9 && Math.abs(car.v) < 0.15) { this.finishT += dt; if (this.finishT > 0.6) { this.finishT = 0; this.stage++; this.sound.say('n_ziel'); if (this.stage >= m.to.length && m.special !== 'free') this.end(true, 'Ziel erreicht'); else { this.ui.toast('good', `Ziel ${this.stage}${m.special === 'free' ? '' : ` von ${m.to.length}`} erreicht`, 'Weiter geht es zum nächsten Ziel.'); this.sound.goodTone(); this.nextTarget(); } } } else this.finishT = 0;
