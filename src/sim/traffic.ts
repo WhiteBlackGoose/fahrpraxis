@@ -14,7 +14,7 @@ export interface Vehicle {
   lane: Lane | null; conn: Connector | null; s: number; lat: number; latT: number; v: number; acc: number;
   next: Connector[]; x: number; z: number; a: number; blink: -1 | 0 | 1; blinkT: number; braking: boolean;
   wait: number; commit: Connector | null; stopped: boolean; pass: number; temper: number;
-  hit: Vehicle | PlayerBody | Person | null; doors: number; dwell: number; served: Lane | null; dist: number; siren: boolean; honk: number; stuck: number;
+  hit: Vehicle | PlayerBody | Person | null; doors: number; dwell: number; served: Lane | null; dist: number; siren: boolean; honk: number; stuck: number; squeeze?: { who: Vehicle; t: number };
 }
 export interface PlayerBody { player: true; x: number; z: number; a: number; v: number; length: number; width: number; blink: -1 | 0 | 1; wait: number }
 export interface Person extends CrossUser {
@@ -53,6 +53,8 @@ export class Traffic {
   constructor(public net: Network, public cfg: { cars: number; bikes: number; people: number; trams: number; seed: number }, player: PlayerBody) {
     this.rand = rng(cfg.seed);
     this.player = player;
+    // the street network outlives a drive: without this, people of the previous drive stay on the crossings as ghosts
+    for (const e of net.edges) for (const c of e.crossings) c.users.clear();
     this.signals.time = this.rand() * 40;
     for (const l of net.lanes) if (l.works) this.gates.set(l.edge, { s0: l.works.s0, s1: l.works.s1, inside: false, oncoming: false, turn: false, wait: 0, t: 0 });
     for (const c of net.conns) this.vmax.set(c, curveSpeed(c));
@@ -368,7 +370,7 @@ export class Traffic {
     this.signals.time += dt;
     this.stepGates(dt);
     const pl = this.playerLane();
-    if (pl && Math.abs(this.player.v) < 20) { const arm = pl.lane.dir === 1 ? pl.lane.edge.armB : pl.lane.edge.armA; const d = pl.lane.stop - pl.s - this.player.length / 2; if (arm.ctrl === 'signal' && d > -1.5 && (d < 36 || (d < 60 && Math.abs(this.player.v) < 2))) this.signals.request(arm); }
+    if (pl && Math.abs(this.player.v) < 20) { const arm = pl.lane.dir === 1 ? pl.lane.edge.armB : pl.lane.edge.armA; const d = pl.lane.stop - pl.s - this.player.length / 2; if (arm.ctrl === 'signal' && d > -1.5 && (d < 36 || (d < 60 && Math.abs(this.player.v) < 2))) this.signals.request(arm, Math.abs(this.player.v) < 1); }
     this.cutoffs.length = 0;
     this.player.wait = Math.abs(this.player.v) < 0.3 ? this.player.wait + dt : 0;
     this.index();
@@ -487,7 +489,9 @@ export class Traffic {
           const o = c.who;
           if ('lane' in o) {
             if (tram && o.kind === 'tram' && Math.cos(o.a - v.a) < 0) continue;
-            if (o.hit === v && v.wait > 1 && (v.wait > o.wait || (v.wait === o.wait && v.id < o.id)) && d > 1.2) continue; // mutual block: first come, first served
+            if (v.squeeze && v.squeeze.t > 0 && v.squeeze.who === o) continue;
+            if (o.hit === v && v.wait > 1 && (v.wait > o.wait || (v.wait === o.wait && v.id < o.id)) && d > 1.2) continue; // mutual block: first come, first serve
+            if (v.conn && v.wait > 5 && o.v < 0.2 && (o.hit === v ? v.id < o.id : v.wait > 12)) { v.squeeze = { who: o, t: 5 }; continue; } // knot inside a junction: one of them edges past
             // vehicles next to or behind us are their problem
             const fx = Math.cos(v.a) * (o.x - v.x) + Math.sin(v.a) * (o.z - v.z);
             if (fx < 0 && o.lane !== v.lane) continue;
@@ -549,7 +553,7 @@ export class Traffic {
     v.v = Math.max(0, vv + v.acc * dt);
     if (v.v < 0.05 && acc <= 0) v.v = 0;
     v.braking = v.acc < -0.6 || v.v < 0.1;
-    v.wait = v.v < 0.2 ? v.wait + dt : 0;
+    v.wait = v.v < 0.2 ? v.wait + dt : 0; if (v.squeeze) v.squeeze.t -= dt;
     const ds = v.v * dt;
     v.s += ds;
     v.dist += ds;

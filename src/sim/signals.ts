@@ -10,10 +10,9 @@ export class Signals {
   private t(n: Node) { return (this.time + n.offset + (this.shift.get(n) ?? 0)) % CYCLE; }
 
   /** The player is coming up to a red light: cut the cross traffic short, so that it turns green a few seconds later. */
-  request(arm: Arm) {
-    if (this.state(arm) !== 'red') return;
-    const t = this.t(arm.node); let to: number;
-    if (arm.group === 0) { if (t >= 31 || t < 16) return; to = t < 18 ? 34 : 31; } else { if (t >= 13 && t < 18) return; to = t >= 34 ? 16 : 13; }
+  request(arm: Arm, standing: boolean) {
+    const st = this.state(arm); const t = this.t(arm.node); let to: number;
+    if (st === 'yellow' && standing) to = arm.group === 0 ? 34 : 16; else if (st !== 'red') return; else if (arm.group === 0) { if (t >= 31 || t < 16) return; to = t < 18 ? 34 : 31; } else { if (t >= 13 && t < 18) return; to = t >= 34 ? 16 : 13; }
     this.shift.set(arm.node, (this.shift.get(arm.node) ?? 0) + ((to - t + CYCLE) % CYCLE));
   }
 
