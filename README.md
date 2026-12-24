@@ -26,7 +26,7 @@ Die Bußgelder sind gerundete Richtwerte. Das Spiel ersetzt keine Fahrschule.
 | Q / E, X | Blinker, Warnblinker |
 | B, G, O | Abblendlicht, Fernlicht, Wischer |
 | J / L, I, K, Maus ziehen | links/rechts, Innenspiegel, hinten, frei umsehen |
-| C, M, H, Tab, Esc | Außenkamera, Navi-Zoom, Hupe, Tastenübersicht, Pause |
+| C, M, Komma, H, Tab, Esc | Außenkamera, Karte, Navi-Zoom, Hupe, Tastenübersicht, Pause |
 
 Ein Gamepad funktioniert auch. In den Einstellungen gibt es eine Kupplungshilfe.
 

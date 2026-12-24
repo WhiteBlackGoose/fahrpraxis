@@ -14,13 +14,13 @@ import { Path, approach, clamp, lerp, rng, wrap } from '../sim/path';
 import { SIZES, Traffic, type Person, type PlayerBody } from '../sim/traffic';
 import { drawCluster, drawNavi } from '../ui/dash';
 import type { Sound } from '../audio/sound';
-import type { Bay, Network } from '../world/network';
+import type { Bay, Edge, Network } from '../world/network';
 import { overlap, type Box2, type Town } from '../world/town';
 import { ClutchLesson } from './clutch';
 import type { Input } from './input';
 
-export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; hints: boolean; dark: number; wet: number; density: number }
-export interface GameUI { toast(kind: 'fault' | 'good' | 'info', title: string, text?: string, foot?: string): void; big(text: string, ms: number): void; escape(): void; finish(r: Result): void; fault(e: import('../sim/examiner').Entry): void; updateFault(e: import('../sim/examiner').Entry): void }
+export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; hints: boolean; dark: number; wet: number; density: number; naviVoice: boolean; rules: number }
+export interface GameUI { toast(kind: 'fault' | 'good' | 'info', title: string, text?: string, foot?: string): void; big(text: string, ms: number): void; escape(): void; map(): void; finish(r: Result): void; fault(e: import('../sim/examiner').Entry): void; updateFault(e: import('../sim/examiner').Entry): void }
 export interface Result { mission: Mission; passed: boolean; points: number; entries: Examiner['entries']; good: number; km: number; seconds: number; reason: string; note?: string }
 export interface Hint { key: string; text: string; sub?: string; step?: string; done?: boolean }
 const GRAVE: FaultId[] = ['rot', 'unfall', 'personenschaden', 'vorfahrt', 'rvl', 'linksabbieger', 'zebra', 'fussgaenger', 'einbahn', 'tram'];
@@ -32,7 +32,7 @@ export class Game {
   traffic: Traffic | null = null; examiner: Examiner | null = null; navi: Navi | null = null; mission: Mission | null = null;
   player: PlayerBody = { player: true, x: 0, z: 0, a: 0, v: 0, length: 4, width: 1.8, blink: 0, wait: 0 };
   state: DriverState = { blink: 0, hazard: false, low: false, high: false, belt: false, lookL: 99, lookR: 99 };
-  opt: Options = { shoulder: true, autoClutch: false, coach: true, quality: 1, mouseSteer: false, hints: true, dark: 0, wet: 0, density: 1 };
+  opt: Options = { shoulder: true, autoClutch: false, coach: true, quality: 1, mouseSteer: false, hints: true, dark: 0, wet: 0, density: 1, naviVoice: true, rules: 1 };
   mode: 'menu' | 'drive' | 'pause' | 'done' = 'menu';
   view: 'inside' | 'outside' = 'inside';
   wiper = 0; zoom = 1; time = 0; dark = 0; wet = 0; stage = 0; fps = 60; parkBay: Bay | null = null;
@@ -117,14 +117,14 @@ export class Game {
     Object.assign(this.player, { x: p.x, z: p.z, a: p.a, v: 0, length: this.car.spec.length, width: this.car.spec.width, blink: 0 });
     this.traffic = new Traffic(this.net, { cars: Math.round(m.cars * dens), bikes: Math.round(m.bikes * dens), people: Math.round(m.people * Math.min(1, dens + 0.2)), trams: m.trams, seed: Math.floor(Math.random() * 1e6) }, this.player);
     this.examiner = new Examiner(this.net, this.traffic, this.car, this.state, { shoulder: this.opt.shoulder, dark, wet });
-    this.clutch = m.special === 'clutch' ? new ClutchLesson(() => this.state.belt, (id) => { if (this.opt.coach) this.sound.say(id, true); }, () => this.sound.goodTone()) : null; this.examiner.muted = !!this.clutch; if (this.clutch) this.car.autoClutch = false;
-    this.examiner.onFault = (e) => { this.ui.fault(e); const heavy = e.points >= 8; this.sound.faultTone(heavy); if (this.opt.coach && (m.special !== 'exam' || heavy)) this.sound.say('f_' + e.id, heavy); };
+    this.clutch = m.special === 'clutch' ? new ClutchLesson(() => this.state.belt, (id) => { if (this.opt.coach) this.sound.say(id, true); }, () => this.sound.goodTone()) : null; this.examiner.muted = !!this.clutch || (free && !this.opt.rules); if (this.clutch) this.car.autoClutch = false;
+    this.examiner.onFault = (e) => { this.ui.fault(e); const heavy = e.points >= 8; this.sound.faultTone(heavy); if (this.opt.coach && !free && (m.special !== 'exam' || heavy)) this.sound.say('f_' + e.id, heavy); };
     this.examiner.onUpdate = (e) => this.ui.updateFault(e);
-    this.examiner.onGood = (t) => { this.ui.toast('good', t); this.sound.goodTone(); };
-    this.navi = new Navi(this.net); this.navi.onSay = (k) => this.sound.say('n_' + k);
+    this.examiner.onGood = (t) => { if (free) return; this.ui.toast('good', t); this.sound.goodTone(); };
+    this.navi = new Navi(this.net); this.navi.onSay = (k) => { if (!free || (this.opt.naviVoice && k !== 'neu')) this.sound.say('n_' + k); };
     this.spec = { t: 0, step: 0, n: 0, from: 0, react: 0, dists: [], kid: null, bx: 0, bz: 0, ba: 0 };
     this.mode = 'drive'; this.input.enabled = true;
-    if (this.opt.coach && !this.clutch) this.sound.say(m.special === 'exam' ? 'c_pruefung' : m.special === 'brake' ? 'c_beschleunigen' : 'c_hallo');
+    if (this.opt.coach && !this.clutch && !free) this.sound.say(m.special === 'exam' ? 'c_pruefung' : m.special === 'brake' ? 'c_beschleunigen' : 'c_hallo');
     this.nextTarget();
   }
 
@@ -140,15 +140,20 @@ export class Game {
 
   target(): Spot | null { return this.navi?.target ?? null; }
   private nextTarget() {
-    const m = this.mission!; const code = m.to[this.stage] ?? (m.special === 'free' ? 'RANDOM' : null); const navi = this.navi!;
+    const m = this.mission!; const code = m.to[this.stage] ?? null; const navi = this.navi!;
     const from = this.examiner!.edge ? { edge: this.examiner!.edge, dir: this.examiner!.dir, along: this.examiner!.along } : (() => { const s = parseSpot(this.net, m.from); return { edge: s.edge, dir: s.dir, along: s.s }; })();
     this.marker.visible = false;
-    if (!code) { navi.target = null; navi.line = []; return; }
+    if (!code) { navi.clear(); return; }
     if (code === 'BAY') { const b = this.parkBay!; const L = b.edge.center.length; this.bayMark.visible = true; this.bayMark.position.set(b.x, 0.03, b.z); this.bayMark.rotation.y = -b.a; navi.setTarget({ edge: b.edge, dir: b.side, s: b.side === 1 ? b.s : L - b.s }, from); if (this.opt.coach) this.sound.say('c_parken'); return; }
-    let spot: Spot;
-    if (code === 'RANDOM') { let g = 0; do { const e = this.net.edges[Math.floor(this.raf() * this.net.edges.length)]; const dir = e.prof.oneway || this.raf() < 0.5 ? 1 : -1; spot = { edge: e, dir, s: e.center.length * (0.35 + this.raf() * 0.3) }; g++; } while ((spot.edge.def.cls === 'gleis' || spot.edge.def.cls === 'ring' || spot.edge.center.length < 60 || spot.edge === from.edge || spot.edge.limit > 70) && g < 200); } else spot = parseSpot(this.net, code);
-    navi.setTarget(spot, from); const p = spotPose(spot); this.marker.position.set(p.x, 0, p.z); this.marker.visible = true;
+    this.route(parseSpot(this.net, code), from);
     if (this.stage === 0) this.sound.say('n_start');
+  }
+  private route(spot: Spot, from: { edge: Edge; dir: 1 | -1; along: number }) { this.navi!.setTarget(spot, from); const p = spotPose(spot); this.marker.position.set(p.x, 0, p.z); this.marker.visible = true; }
+  /** Destination picked on the map in free driving; null = just drive. */
+  setDestination(spot: Spot | null): boolean {
+    const navi = this.navi!; const ex = this.examiner!; this.finishT = 0; if (!spot) { navi.clear(); this.marker.visible = false; return true; }
+    const here = this.net.locate(this.car.x, this.car.z, 60); if (!here) return false; const e = ex.edge ?? here.edge; const from = ex.edge ? { edge: e, dir: ex.dir, along: ex.along } : { edge: e, dir: (Math.cos(e.center.at(here.s).a - this.car.a) >= 0 || e.prof.oneway ? 1 : -1) as 1 | -1, along: 1 };
+    this.route(spot, from); if (navi.reachable) { this.sound.say('n_start'); return true; } navi.clear(); this.marker.visible = false; return false;
   }
 
   // ------------------------------------------------------------------ controls
@@ -168,7 +173,8 @@ export class Game {
       case 'KeyG': if (state.low) { state.high = !state.high; sound.switch(); } else this.ui.toast('info', 'Erst Abblendlicht einschalten (B)'); break;
       case 'KeyO': this.wiper = (this.wiper + 1) % 3; sound.switch(); break;
       case 'KeyC': this.view = this.view === 'inside' ? 'outside' : 'inside'; break;
-      case 'KeyM': this.zoom = this.zoom === 1 ? 0.55 : this.zoom < 1 ? 1.8 : 1; break;
+      case 'KeyM': this.ui.map(); break;
+      case 'Comma': this.zoom = this.zoom === 1 ? 0.55 : this.zoom < 1 ? 1.8 : 1; break;
       case 'KeyR': if (car.spec.drive === 'manual') this.shift(-1); else this.select('R'); break;
       case 'KeyN': if (car.spec.drive === 'manual') this.shift(0); else this.select('N'); break;
       case 'KeyF': if (car.spec.drive !== 'manual') this.select('D'); break;
@@ -363,7 +369,7 @@ export class Game {
       if (good && Math.abs(car.v) < 0.05) { this.finishT += dt; if (this.finishT > 0.6 && !secured && this.finishT % 6 < 0.6 + dt && this.finishT % 6 >= 0.6) this.ui.toast('info', 'Steht gut! Jetzt sichern.', car.spec.drive === 'manual' ? 'Handbremse anziehen (Leertaste)' : 'P einlegen'); if (secured && this.finishT > 0.5) { this.note = `Abstand zur Mitte der Lücke: ${Math.round(Math.abs(w) * 100)} cm`; this.end(true, 'Eingeparkt'); } } else this.finishT = 0;
     } else if (navi.target && this.marker.visible) {
       const d = Math.hypot(car.x - this.marker.position.x, car.z - this.marker.position.z);
-      if (d < 9 && Math.abs(car.v) < 0.15) { this.finishT += dt; if (this.finishT > 0.6) { this.finishT = 0; this.stage++; this.sound.say('n_ziel'); if (this.stage >= m.to.length && m.special !== 'free') this.end(true, 'Ziel erreicht'); else { this.ui.toast('good', `Ziel ${this.stage}${m.special === 'free' ? '' : ` von ${m.to.length}`} erreicht`, 'Weiter geht es zum nächsten Ziel.'); this.sound.goodTone(); this.nextTarget(); } } } else this.finishT = 0;
+      if (d < 9 && Math.abs(car.v) < 0.15) { this.finishT += dt; if (this.finishT > 0.6) { this.finishT = 0; this.stage++; this.sound.say('n_ziel'); if (m.special === 'free') { this.ui.toast('good', 'Ziel erreicht', 'Mit M suchst du dir ein neues aus.'); this.sound.goodTone(); this.setDestination(null); } else if (this.stage >= m.to.length) this.end(true, 'Ziel erreicht'); else { this.ui.toast('good', `Ziel ${this.stage} von ${m.to.length} erreicht`, 'Weiter geht es zum nächsten Ziel.'); this.sound.goodTone(); this.nextTarget(); } } } else this.finishT = 0;
     }
     spec.t += dt;
     if (m.special === 'brake') this.brakeDrill(dt);

@@ -6,12 +6,13 @@ import { FAULTS } from '../sim/catalog';
 import type { Entry } from '../sim/examiner';
 import { MISSIONS } from '../sim/missions';
 import { drawClutch } from '../game/clutch';
-import { gearText, metres, turnArrow } from './dash';
+import { drawTownMap, gearText, metres, turnArrow, type MapView } from './dash';
+import { spotPose, type Spot } from '../sim/navi';
 
-export interface Settings { car: CarId; colors: Partial<Record<CarId, string>>; lesson: string; best: Record<string, number>; volume: number; voice: number; engine: number; quality: 0 | 1 | 2; autoClutch: boolean; shoulder: boolean; coach: boolean; mouseSteer: boolean; hints: boolean; keys: boolean; dark: number; wet: number; density: number }
+export interface Settings { car: CarId; colors: Partial<Record<CarId, string>>; lesson: string; best: Record<string, number>; volume: number; voice: number; engine: number; quality: 0 | 1 | 2; autoClutch: boolean; shoulder: boolean; coach: boolean; mouseSteer: boolean; hints: boolean; keys: boolean; dark: number; wet: number; density: number; naviVoice: boolean; rules: number }
 const KEY = 'fahrpraxis';
 export function loadSettings(): Settings {
-  const d: Settings = { car: 'kiebitz', colors: {}, lesson: 'schalten', best: {}, volume: 0.9, voice: 1, engine: 0.8, quality: 1, autoClutch: false, shoulder: true, coach: true, mouseSteer: false, hints: true, keys: true, dark: 0, wet: 0, density: 1 };
+  const d: Settings = { car: 'kiebitz', colors: {}, lesson: 'schalten', best: {}, volume: 0.9, voice: 1, engine: 0.8, quality: 1, autoClutch: false, shoulder: true, coach: true, mouseSteer: false, hints: true, keys: true, dark: 0, wet: 0, density: 1, naviVoice: true, rules: 1 };
   try { Object.assign(d, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* private mode or damaged data: defaults */ }
   if (!CARS.some((c) => c.id === d.car)) d.car = 'kiebitz'; if (!MISSIONS.some((m) => m.id === d.lesson)) d.lesson = 'start';
   return d;
@@ -26,7 +27,7 @@ const HELP = `<h2>Steuerung</h2><div class="keys"><div><h3>Fahren</h3>
 <h3>Automatik und Elektro</h3><p>Vorwärts (D) <kbd>F</kbd></p><p>Rückwärts <kbd>R</kbd></p><p>Neutral <kbd>N</kbd></p><p>Parken <kbd>P</kbd></p></div><div>
 <h3>Umsehen</h3><p>Links / rechts (Schulterblick) <span><kbd>J</kbd> <kbd>L</kbd></span></p><p>Innenspiegel <kbd>I</kbd></p><p>Nach hinten <kbd>K</kbd></p><p>Frei umsehen <kbd>Maus ziehen</kbd></p><p>Außenkamera <kbd>C</kbd></p>
 <h3>Licht und Sicht</h3><p>Blinker links / rechts <span><kbd>Q</kbd> <kbd>E</kbd></span></p><p>Warnblinker <kbd>X</kbd></p><p>Abblendlicht <kbd>B</kbd></p><p>Fernlicht <kbd>G</kbd></p><p>Scheibenwischer <kbd>O</kbd></p>
-<h3>Sonstiges</h3><p>Navi-Zoom <kbd>M</kbd></p><p>Zurück auf die Straße <kbd>Rücktaste</kbd></p><p>Tastenübersicht <kbd>Tab</kbd></p><p>Pause <kbd>Esc</kbd></p></div></div>
+<h3>Sonstiges</h3><p>Karte <kbd>M</kbd></p><p>Navi-Zoom <kbd>,</kbd></p><p>Zurück auf die Straße <kbd>Rücktaste</kbd></p><p>Tastenübersicht <kbd>Tab</kbd></p><p>Pause <kbd>Esc</kbd></p></div></div>
 <h3 style="margin-top:1rem">Anfahren mit Kupplung</h3><p style="line-height:1.4">Umschalt halten, <kbd>1</kbd> drücken, Handbremse lösen, etwas Gas geben und Umschalt loslassen. Der Fuß geht am Schleifpunkt von allein langsamer hoch. Zum Schalten: Gas weg, Umschalt halten, nächster Gang, loslassen. Ein Gamepad funktioniert auch. Meldet sich Windows mit der Einrastfunktion, nimm statt Umschalt die Taste <kbd>&lt;</kbd>.</p>`;
 
 export class UI implements GameUI {
@@ -35,6 +36,7 @@ export class UI implements GameUI {
   private detail!: HTMLElement; private garage!: HTMLElement; private list!: HTMLElement;
   constructor(root: HTMLElement, public set: Settings, private sound: Sound) {
     this.menu = el('<main class="menu" hidden></main>'); this.hud = el('<div class="hud" hidden></div>'); this.dlg = el<HTMLDialogElement>('<dialog></dialog>'); root.append(this.menu, this.hud, this.dlg);
+    this.dlg.addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && this.dlg.classList.contains('map')) { e.stopPropagation(); this.back(); } });
     this.dlg.addEventListener('cancel', (e) => { e.preventDefault(); this.back(); });
     root.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) this.sound.click(); });
   }
@@ -42,7 +44,7 @@ export class UI implements GameUI {
   escape() { if (this.dlg.open) this.back(); else this.pause(); }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.set)); } catch { /* storage unavailable */ } }
   sign(id: SignId) { let s = this.signs.get(id); if (!s) { s = signImage(id, 128); this.signs.set(id, s); } return s; }
-  apply() { const { set, game } = this; Object.assign(game.opt, { shoulder: set.shoulder, autoClutch: set.autoClutch, coach: set.coach, mouseSteer: set.mouseSteer, hints: set.hints, dark: set.dark, wet: set.wet, density: set.density }); game.input.mouseSteer = set.mouseSteer; if (game.opt.quality !== set.quality) { game.opt.quality = set.quality; game.resize(); } this.sound.setMix({ master: set.volume, voice: set.voice, engine: set.engine, world: set.engine }); this.save(); }
+  apply() { const { set, game } = this; Object.assign(game.opt, { shoulder: set.shoulder, autoClutch: set.autoClutch, coach: set.coach, mouseSteer: set.mouseSteer, hints: set.hints, dark: set.dark, wet: set.wet, density: set.density, naviVoice: set.naviVoice, rules: set.rules }); game.input.mouseSteer = set.mouseSteer; if (game.opt.quality !== set.quality) { game.opt.quality = set.quality; game.resize(); } this.sound.setMix({ master: set.volume, voice: set.voice, engine: set.engine, world: set.engine }); this.save(); }
 
   // ------------------------------------------------------------ menu
   build() {
@@ -61,10 +63,10 @@ export class UI implements GameUI {
     const m = MISSIONS.find((q) => q.id === this.set.lesson)!; const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
     this.detail.innerHTML = `<div class="signs">${m.signs.map((s) => `<img alt="" src="${this.sign(s)}">`).join('')}</div><h2>${m.title}</h2><p>${m.brief}</p>${m.special === 'free' ? '<div class="free"></div>' : `<ul>${m.learn.map((l) => `<li>${l}</li>`).join('')}</ul>`}${touch ? '<p><b>Zum Fahren brauchst du eine Tastatur oder ein Gamepad.</b></p>' : ''}<button class="go">Einsteigen</button>`;
     const f = this.detail.querySelector('.free');
-    if (f) f.append(this.choice('Tageszeit', [['Tag', 0], ['Abend', 0.45], ['Nacht', 1]], 'dark'), this.choice('Wetter', [['Trocken', 0], ['Leichter Regen', 0.5], ['Regen', 1]], 'wet'), this.choice('Verkehr', [['Wenig', 0.4], ['Normal', 1], ['Viel', 1.5]], 'density'));
+    if (f) f.append(this.choice('Tageszeit', [['Tag', 0], ['Abend', 0.45], ['Nacht', 1]], 'dark'), this.choice('Wetter', [['Trocken', 0], ['Leichter Regen', 0.5], ['Regen', 1]], 'wet'), this.choice('Verkehr', [['Wenig', 0.4], ['Normal', 1], ['Viel', 1.5]], 'density'), this.choice('Verstöße', [['Still anzeigen', 1], ['Nicht zählen', 0]], 'rules'));
     this.detail.querySelector('.go')!.addEventListener('click', () => this.start());
   }
-  private choice(label: string, opts: [string, number][], key: 'dark' | 'wet' | 'density' | 'quality') { const r = el(`<label class="row"><span>${label}</span><select>${opts.map(([t, v]) => `<option value="${v}" ${this.set[key] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`); r.querySelector('select')!.addEventListener('change', (e) => { (this.set[key] as number) = Number((e.target as HTMLSelectElement).value); this.apply(); }); return r; }
+  private choice(label: string, opts: [string, number][], key: 'dark' | 'wet' | 'density' | 'quality' | 'rules') { const r = el(`<label class="row"><span>${label}</span><select>${opts.map(([t, v]) => `<option value="${v}" ${this.set[key] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`); r.querySelector('select')!.addEventListener('change', (e) => { (this.set[key] as number) = Number((e.target as HTMLSelectElement).value); this.apply(); }); return r; }
   private renderGarage() {
     const { set } = this; const c = carById(set.car); const col = set.colors[c.id] ?? c.colors[0].hex; const g: [string, string][] = [['manual', 'Schaltgetriebe'], ['auto', 'Automatik'], ['ev', 'Elektro']]; const named = c.colors.find((q) => q.hex === col);
     this.garage.innerHTML = `<div class="tabs">${g.map(([d, t]) => `<div><span>${t}</span>${CARS.filter((q) => q.drive === d).map((q) => `<button data-c="${q.id}" aria-pressed="${q.id === c.id}">${q.name.split(' ')[0]}</button>`).join('')}</div>`).join('')}</div><div class="about"><p>${c.claim}</p><b>${c.name}<br>${c.ps} PS, ${c.fuel}</b></div><div class="paint">${c.colors.map((q) => `<button data-h="${q.hex}" style="background:${q.hex}" title="${q.name}" aria-label="${q.name}" aria-pressed="${q.hex === col}"></button>`).join('')}<label title="Eigene Farbe" aria-pressed="${!named}"><input type="color" aria-label="Eigene Farbe" value="${col}"></label><span>${named?.name ?? 'Eigene Farbe'}</span></div>`;
@@ -88,6 +90,7 @@ export class UI implements GameUI {
       'Fahren', ['Gas', [['W', 'KeyW', 'ArrowUp']]], ['Vollgas', [['V', 'KeyV']]], ['Bremse', [['S', 'KeyS', 'ArrowDown']]], ['Lenken', [['A', 'KeyA', 'ArrowLeft'], ['D', 'KeyD', 'ArrowRight']]],
       ...(man ? [['Kupplung', [['Umschalt', S]]], ['Gänge', [['1', 'Digit1'], ['bis', ''], [String(this.game.car.spec.ratios.length), 'Digit5', 'Digit6']]], ['Leerlauf, rückwärts', [['N', 'KeyN'], ['R', 'KeyR']]]] as [string, [string, ...string[]][]][] : [['Vorwärts (D)', [['F', 'KeyF']]], ['Rückwärts (R)', [['R', 'KeyR']]], ['Parken, neutral', [['P', 'KeyP'], ['N', 'KeyN']]]] as [string, [string, ...string[]][]][]),
       ['Handbremse', [['Leer', 'Space']]], ['Motor, Gurt', [['T', 'KeyT'], ['U', 'KeyU']]],
+      ['Karte', [['M', 'KeyM']]],
       'Schauen (halten)', ['Links, rechts', [['J', 'KeyJ'], ['L', 'KeyL']]], ['Innenspiegel', [['I', 'KeyI']]], ['Nach hinten', [['K', 'KeyK']]],
       'Signale', ['Blinker links, rechts', [['Q', 'KeyQ'], ['E', 'KeyE']]], ['Licht, Fernlicht', [['B', 'KeyB'], ['G', 'KeyG']]], ['Wischer, Hupe', [['O', 'KeyO'], ['H', 'KeyH']]],
     ];
@@ -113,6 +116,25 @@ export class UI implements GameUI {
       this.dlg.innerHTML = '<h2>Pause</h2><div class="foot"><button class="go" data-a="go">Weiterfahren</button><button class="btn" data-a="re">Neu starten</button><button class="btn" data-a="set">Einstellungen</button><button class="btn" data-a="help">Steuerung</button><button class="btn" data-a="end">Fahrt beenden</button></div>'; this.back = resume; const on = (a: string, f: () => void) => this.dlg.querySelector(`[data-a=${a}]`)!.addEventListener('click', f);
       on('go', resume); on('re', () => { void this.sound.ctx?.resume(); this.start(); }); on('set', () => this.settings(show)); on('help', () => this.open(HELP, show)); on('end', () => { void this.sound.ctx?.resume(); if (g.mission?.special === 'free') { g.mode = 'drive'; g.end(true, 'Fahrt beendet'); } else this.leave(); }); if (!this.dlg.open) this.dlg.showModal();
     }; show();
+  }
+  /** Town map; in free driving a click picks the destination. */
+  map() {
+    const g = this.game; if (g.mode !== 'drive' || g.clutch) return; g.mode = 'pause'; g.input.enabled = false; g.input.reset(); void this.sound.ctx?.suspend(); const free = g.mission!.special === 'free'; const navi = g.navi!;
+    this.dlg.classList.add('map'); this.dlg.innerHTML = `<canvas></canvas><div class="foot"><p></p>${free ? `<label><input type="checkbox" ${this.set.naviVoice ? 'checked' : ''}> Navi spricht</label><button class="go" data-a="go" disabled>Hierhin fahren</button><button class="btn" data-a="off" ${navi.target ? '' : 'hidden'}>Ziel löschen</button>` : ''}<button class="btn" data-a="close">Schließen</button></div>`;
+    const q = <T extends HTMLElement>(s: string) => this.dlg.querySelector<T>(s)!; const cv = q<HTMLCanvasElement>('canvas'); const c = cv.getContext('2d')!; const text = q('p'); let pick: Spot | null = null; let at: { x: number; z: number } | null = null; const view: MapView = { x: 0, z: 80, k: 1 }; const fit = { k: 1 };
+    const say = (t: string) => { text.textContent = t; }; say(free ? 'Klick auf eine Straße, um ein Ziel zu wählen.' : navi.target ? `Ziel: ${navi.target.edge.def.name}` : '');
+    const draw = () => { const r = devicePixelRatio; c.setTransform(r, 0, 0, r, 0, 0); drawTownMap(c, cv.clientWidth, cv.clientHeight, g.net, navi, g.car, view, at); };
+    const size = () => { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; const b = g.net.edges.filter((e) => !e.def.practice).reduce((m, e) => [Math.min(m[0], e.a.x, e.b.x), Math.min(m[1], e.a.z, e.b.z), Math.max(m[2], e.a.x, e.b.x), Math.max(m[3], e.a.z, e.b.z)], [1e9, 1e9, -1e9, -1e9]); fit.k = Math.min(cv.clientWidth / (b[2] - b[0] + 90), cv.clientHeight / (b[3] - b[1] + 340)); view.k = fit.k; view.x = (b[0] + b[2]) / 2; view.z = (b[1] + b[3]) / 2 + 90; draw(); };
+    const world = (e: { clientX: number; clientY: number }) => { const r = cv.getBoundingClientRect(); return { x: view.x + (e.clientX - r.left - r.width / 2) / view.k, z: view.z + (e.clientY - r.top - r.height / 2) / view.k }; };
+    const close = () => { removeEventListener('resize', size); this.dlg.classList.remove('map'); this.dlg.close(); g.mode = 'drive'; g.input.enabled = true; void this.sound.ctx?.resume(); }; const drive = () => { if (!pick) return; const p = pick; if (g.setDestination(p)) close(); else say('Dorthin führt von hier kein Weg.'); };
+    let drag: { x: number; y: number; moved: boolean } | null = null;
+    cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', (e) => { if (!drag) return; if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return; drag.moved = true; view.x -= (e.clientX - drag.x) / view.k; view.z -= (e.clientY - drag.y) / view.k; drag.x = e.clientX; drag.y = e.clientY; draw(); });
+    cv.addEventListener('pointerup', (e) => { const d = drag; drag = null; if (d?.moved || !free) return; const p = world(e); const l = g.net.pickSpot(p.x, p.z, Math.max(25, 30 / view.k)); if (!l) { say('Dort ist keine Straße. Klick näher an eine Straße.'); return; } pick = l; at = spotPose(l); q<HTMLButtonElement>('[data-a=go]').disabled = false; say(`Ziel: ${l.edge.def.name}`); draw(); });
+    cv.addEventListener('dblclick', drive);
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); const p = world(e); const k = Math.min(4, Math.max(fit.k * 0.8, view.k * Math.exp(-e.deltaY * 0.0015))); view.x = p.x - ((p.x - view.x) * view.k) / k; view.z = p.z - ((p.z - view.z) * view.k) / k; view.k = k; draw(); }, { passive: false });
+    this.dlg.querySelector('[data-a=go]')?.addEventListener('click', drive); this.dlg.querySelector('[data-a=off]')?.addEventListener('click', () => { g.setDestination(null); close(); }); this.dlg.querySelector('input')?.addEventListener('change', (e) => { this.set.naviVoice = (e.target as HTMLInputElement).checked; this.apply(); }); q('[data-a=close]').addEventListener('click', close);
+    this.back = close; addEventListener('resize', size); this.dlg.showModal(); size();
   }
   leave() { this.sound.hush(); this.sound.silence(); this.game.showroom(); this.showMenu(); }
   finish(r: Result) {

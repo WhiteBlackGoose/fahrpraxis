@@ -24,7 +24,9 @@ export class Navi {
   private i = 0;
   constructor(private net: Network) {}
 
-  setTarget(t: Spot, from: { edge: Edge; dir: 1 | -1; along: number }) { this.target = t; this.said = ''; this.route(from.edge, from.dir, from.along); this.length = this.remaining; }
+  /** false when no road leads there */ reachable = true;
+  clear() { this.target = null; this.legs = []; this.line = []; this.guide = null; this.remaining = this.length = 0; }
+  setTarget(t: Spot, from: { edge: Edge; dir: 1 | -1; along: number }) { this.target = t; this.said = ''; this.reachable = this.route(from.edge, from.dir, from.along); this.length = this.remaining; }
 
   /** Dijkstra on directed streets. */
   private route(edge: Edge, dir: 1 | -1, along: number): boolean {

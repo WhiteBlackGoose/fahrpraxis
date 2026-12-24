@@ -325,6 +325,13 @@ export class Network {
   }
 
   /** The nearest street for a point, or null when it is further than `max` m from every centre line. */
+  /** Drivable place nearest to a click on the map, on the side that was clicked. */
+  pickSpot(x: number, z: number, max: number): { edge: Edge; dir: 1 | -1; s: number } | null {
+    let best: { e: Edge; s: number; lat: number; d: number } | null = null;
+    for (const e of this.edges) { if (e.def.cls === 'gleis' || e.def.practice) continue; const q = e.center.project(x, z); if (q.d < (best?.d ?? max)) best = { e, ...q }; }
+    if (!best) return null;
+    const { e } = best; const L = e.center.length; const dir = e.prof.oneway || best.lat >= 0 ? 1 : -1; const s = Math.min(L - 22, Math.max(12, dir === 1 ? best.s : L - best.s)); return { edge: e, dir, s: Math.max(5, s) };
+  }
   locate(x: number, z: number, max = 40): { edge: Edge; s: number; lat: number; d: number } | null {
     let best: { edge: Edge; s: number; lat: number; d: number } | null = null;
     let score = max;
