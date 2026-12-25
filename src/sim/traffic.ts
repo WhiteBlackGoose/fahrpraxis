@@ -5,7 +5,7 @@ import { Signals } from './signals';
 
 export type VehKind = 'kiebitz' | 'falke' | 'reiher' | 'bussard' | 'kolibri' | 'albatros' | 'van' | 'bus' | 'truck' | 'ambulance' | 'bike' | 'tram';
 export const SIZES: Record<VehKind, [number, number]> = {
-  kiebitz: [3.75, 1.7], falke: [4.35, 1.82], reiher: [4.75, 1.84], bussard: [4.8, 1.92], kolibri: [3.6, 1.65], albatros: [4.95, 1.9],
+  kiebitz: [4.25, 1.74], falke: [4.32, 1.68], reiher: [4.48, 1.73], bussard: [4.88, 1.85], kolibri: [2.7, 1.56], albatros: [4.69, 1.85],
   van: [5.6, 2.0], bus: [11.5, 2.5], truck: [8, 2.4], ambulance: [6, 2.1], bike: [1.8, 0.6], tram: [30, 2.4],
 };
 

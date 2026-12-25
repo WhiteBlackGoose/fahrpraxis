@@ -4,7 +4,7 @@ Fahrsimulator im Browser: Autofahren üben in der erfundenen Stadt Gänsefurt, m
 
 **Spielen:** https://fahrpraxis.wbg.gg
 
-- **Sechs Autos** mit eigenem Innenraum, Instrumenten und frei wählbarer Farbe: Kiebitz und Falke (Schaltgetriebe), Reiher und Bussard (Automatik), Kolibri und Albatros (Elektro)
+- **Sechs Autos** mit eigenem Innenraum, Instrumenten und frei wählbarer Farbe: Renault Logan und BMW M3 E30 (Schaltgetriebe), Audi A4 Avant und Mercedes E 350 (Automatik), Smart fortwo electric drive und Tesla Model 3 (Elektro)
 - **17 Lektionen**, von Kupplung und Schalten über die erste Fahrt, Kreisverkehr, Straßenbahn, Einparken, Autobahn und Nachtfahrt bis zur praktischen Prüfung, dazu freie Fahrt
 - **Verkehr mit Regeln:** Autos, Busse, Radfahrer, Straßenbahnen und Fußgänger beachten Ampeln, Rechts vor links, Vorfahrt und Zebrastreifen
 - **Prüfer:** Verstöße werden sofort erklärt, mit Paragraf und ungefährem Bußgeld
@@ -49,4 +49,4 @@ TypeScript, three.js und Vite. Stadt, Schilder und Texturen entstehen im Code; d
 
 ## Dank
 
-Stimme: [Piper](https://github.com/OHF-Voice/piper1-gpl) mit dem Modell `de_DE-thorsten-medium` (Datensatz von Thorsten Müller, CC0). Schriften: Barlow und Inter (SIL OFL). Automodelle: Daniel Zhabotinsky und Darmstadt Graphics Group / Eric Chadwick (CC BY 4.0, bearbeitet), Einzelheiten in [CREDITS.md](CREDITS.md).
+Stimme: [Piper](https://github.com/OHF-Voice/piper1-gpl) mit dem Modell `de_DE-thorsten-medium` (Datensatz von Thorsten Müller, CC0). Schriften: Barlow und Inter (SIL OFL). Automodelle: Denis Petrushin, tedpermana, Tomaso, Peter_D, Daniel Zhabotinsky, wintrez (CC BY 4.0, bearbeitet), Einzelheiten in [CREDITS.md](CREDITS.md).

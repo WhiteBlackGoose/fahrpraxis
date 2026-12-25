@@ -17,19 +17,26 @@ export interface Theme {
 }
 export const THEMES: Record<CarId, Theme> = {
   kiebitz: { dash: '#2c2f33', low: '#44484d', accent: 'paint', seat: '#3c4450', seat2: '#66707d', lining: '#c9c6bd', glow: '#ff9d3c', wheel: 'round', cluster: 'round', accentRough: 0.4, accentMetal: 0.1, eyeY: -0.3, dials: { bg: '#0e1012', ink: '#f4f4ee', needle: '#ff5a1f', font: 'Arial' } },
-  falke: { dash: '#17181a', low: '#1d1e21', accent: '#8f1d1a', seat: '#1b1c1f', seat2: '#a32420', lining: '#1e1f22', glow: '#ff2a1c', wheel: 'flat', cluster: 'sport', accentRough: 0.35, accentMetal: 0.2, eyeY: -0.28, dials: { bg: '#070708', ink: '#ffffff', needle: '#ff1f1f', font: '"Arial Narrow",Arial' } },
-  reiher: { dash: '#3a3d42', low: '#5c5f63', accent: '#6b4a2f', seat: '#54585d', seat2: '#74787c', lining: '#d2cfc6', glow: '#dfe8ff', wheel: 'three', cluster: 'classic', accentRough: 0.35, accentMetal: 0, eyeY: -0.3, dials: { bg: '#101317', ink: '#dfe7ee', needle: '#e8ecef', font: 'Arial' } },
-  bussard: { dash: '#2a211c', low: '#7b4a2a', accent: '#8d8f90', seat: '#8e5630', seat2: '#a8693d', lining: '#cfc6b6', glow: '#ffbf73', wheel: 'three', cluster: 'wide', accentRough: 0.25, accentMetal: 0.8, eyeY: -0.31, dials: { bg: '#0b0a0a', ink: '#f6e8d2', needle: '#ff9d3c', font: 'Georgia, serif' } },
+  falke: { dash: '#17181a', low: '#1d1e21', accent: '#8f1d1a', seat: '#1b1c1f', seat2: '#a32420', lining: '#1e1f22', glow: '#ff9a3c', wheel: 'flat', cluster: 'classic', accentRough: 0.35, accentMetal: 0.2, eyeY: -0.28, dials: { bg: '#070708', ink: '#ffffff', needle: '#ff5a26', font: 'Arial' } },
+  reiher: { dash: '#3a3d42', low: '#5c5f63', accent: '#6b4a2f', seat: '#54585d', seat2: '#74787c', lining: '#d2cfc6', glow: '#ff3b2a', wheel: 'three', cluster: 'classic', accentRough: 0.35, accentMetal: 0, eyeY: -0.3, dials: { bg: '#101317', ink: '#ffd9d2', needle: '#ff3b2a', font: 'Arial' } },
+  bussard: { dash: '#2a211c', low: '#7b4a2a', accent: '#8d8f90', seat: '#8e5630', seat2: '#a8693d', lining: '#cfc6b6', glow: '#ffbf73', wheel: 'three', cluster: 'wide', accentRough: 0.25, accentMetal: 0.8, eyeY: -0.31, dials: { bg: '#0b0a0a', ink: '#f2f4f5', needle: '#ff7a3c', font: 'Arial' } },
   kolibri: { dash: '#d9d6cb', low: '#8fa3a3', accent: 'paint', seat: '#93a7a4', seat2: '#d8d2c2', lining: '#ece9e0', glow: '#4fe0c8', wheel: 'two', cluster: 'tablet', accentRough: 0.4, accentMetal: 0.05, eyeY: -0.31, dials: { bg: '#0c1517', ink: '#e8fffa', needle: '#4fe0c8', font: '"Inter Variable",Arial' } },
   albatros: { dash: '#26292d', low: '#dfe0de', accent: '#aeb6bb', seat: '#e4e3df', seat2: '#8a9095', lining: '#3a3d41', glow: '#5a9bff', wheel: 'square', cluster: 'slim', accentRough: 0.2, accentMetal: 0.9, eyeY: -0.29, dials: { bg: '#05070b', ink: '#eaf2ff', needle: '#5a9bff', font: '"Inter Variable",Arial' } },
 };
 
-/** Where our working parts sit in the interior of a loaded model; cars without an entry keep our own interior. */
-interface Fit { eye: V3; column: V3; cluster: V3; clusterSize: [number, number]; screen: V3; screenSize: [number, number]; lever: V3; brake: V3; pedals: [number, number]; inner: V3; outer: V3; /** windscreen: half width, y, z below and above */ glass: [V3, V3] }
+/** Where our working parts sit in the interior of a loaded model. The steering wheel is the model's own; so are lever, stalks and pedals unless given here. */
+interface Fit {
+  eye: V3; cluster: V3; clusterSize: [number, number]; /** leaning back, default half way to the eye */ tilt?: number; /** a hood of our own around the dials */ hood?: boolean;
+  screen: V3; screenSize: [number, number]; screenRot?: [number, number]; /** no frame: the screens fill one in the model */ flush?: boolean;
+  lever?: V3; brake?: V3; pedals?: [number, number]; stalks?: V3; inner: V3; outer: V3; mirror?: [number, number]; /** windscreen: half width, y, z below and above */ glass: [V3, V3];
+}
 export const FITS: Partial<Record<CarId, Fit>> = {
-  kiebitz: { eye: [-0.345, 1.17, 0.2], column: [-0.345, 0.865, -0.335], cluster: [-0.346, 0.938, -0.522], clusterSize: [0.29, 0.1], screen: [0.06, 0.985, -0.47], screenSize: [0.225, 0.143], lever: [-0.005, 0.47, -0.52], brake: [0.05, 0.5, 0.2], pedals: [0.56, -0.93], inner: [0, 1.32, -0.195], outer: [0.93, 0.99, -0.44], glass: [[0.6, 1.02, -0.99], [0.5, 1.385, -0.31]] },
-  reiher: { eye: [-0.344, 1.2, 0.2], column: [-0.344, 0.935, -0.255], cluster: [-0.32, 0.972, -0.455], clusterSize: [0.33, 0.12], screen: [0.09, 1.01, -0.44], screenSize: [0.25, 0.155], lever: [0.01, 0.52, -0.41], brake: [0.05, 0.5, 0.2], pedals: [0.68, -0.76], inner: [0, 1.365, -0.115], outer: [0.86, 1.05, -0.3], glass: [[0.74, 1.05, -0.79], [0.58, 1.42, -0.28]] },
-  kolibri: { eye: [-0.34, 1.16, 0.15], column: [-0.34, 0.917, -0.4], cluster: [-0.34, 0.962, -0.67], clusterSize: [0.22, 0.106], screen: [0.067, 0.95, -0.66], screenSize: [0.25, 0.157], lever: [0.067, 0.8, -0.68], brake: [0, 0.4, 0.2], pedals: [0.63, -0.89], inner: [0, 1.285, -0.45], outer: [0.81, 0.96, -0.47], glass: [[0.64, 0.98, -0.84], [0.58, 1.335, -0.54]] },
+  kiebitz: { eye: [-0.39, 1.22, 0.05], cluster: [-0.387, 1.03, -0.655], clusterSize: [0.25, 0.103], screen: [0, 1.055, -0.6], screenSize: [0.2, 0.127], lever: [-0.014, 0.62, -0.45], brake: [0.02, 0.6, -0.08], pedals: [0.62, -0.95], inner: [0, 1.325, -0.355], outer: [0.905, 1.015, -0.63], glass: [[0.62, 1.00, -1.1], [0.5, 1.4, -0.45]] },
+  falke: { eye: [-0.36, 1.13, 0.2], cluster: [-0.36, 0.888, -0.42], clusterSize: [0.29, 0.098], screen: [0, 0.985, -0.46], screenSize: [0.2, 0.127], lever: [0.02, 0.4, -0.3], brake: [0.03, 0.4, 0.08], pedals: [0.5, -0.78], stalks: [-0.36, 0.85, -0.42], inner: [0, 1.24, -0.2], outer: [0.82, 0.955, -0.35], glass: [[0.6, 0.90, -0.85], [0.5, 1.28, -0.3]] },
+  reiher: { eye: [-0.37, 1.18, 0.16], cluster: [-0.37, 0.935, -0.57], clusterSize: [0.29, 0.1], screen: [0, 0.99, -0.62], screenSize: [0.22, 0.14], inner: [0, 1.285, -0.23], outer: [0.785, 1.012, -0.485], mirror: [0.165, 0.105], glass: [[0.65, 0.95, -0.95], [0.52, 1.37, -0.3]] },
+  bussard: { eye: [-0.353, 1.19, 0.2], cluster: [-0.36, 0.985, -0.59], clusterSize: [0.35, 0.122], screen: [-0.012, 0.99, -0.585], screenSize: [0.185, 0.1], screenRot: [0, 0], inner: [-0.02, 1.27, -0.19], outer: [0.955, 1.04, -0.39], mirror: [0.2, 0.12], glass: [[0.68, 0.97, -0.9], [0.55, 1.4, -0.25]] },
+  kolibri: { eye: [-0.325, 1.27, 0.3], cluster: [-0.33, 1.01, -0.315], clusterSize: [0.2, 0.096], screen: [0, 1.065, -0.32], screenSize: [0.2, 0.127], inner: [0, 1.35, -0.2], outer: [0.8, 1.055, -0.44], glass: [[0.6, 1.00, -0.75], [0.52, 1.45, -0.2]] },
+  albatros: { eye: [-0.37, 1.15, 0.15], cluster: [-0.004, 0.936, -0.618], clusterSize: [0.4, 0.07], tilt: 0.34, screen: [-0.004, 0.845, -0.587], screenSize: [0.4, 0.124], screenRot: [-0.34, 0], flush: true, inner: [0, 1.245, -0.15], outer: [0.92, 1.0, -0.51], glass: [[0.68, 0.92, -1.0], [0.52, 1.35, -0.2]] },
 };
 
 /** Grain and weave without textures, and a little less light towards the floor. */
@@ -89,10 +96,10 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitte
   // steering wheel and instrument binnacle
   const cS: [number, number] = fit ? fit.clusterSize : ({ round: [0.27, 0.125], sport: [0.31, 0.13], classic: [0.31, 0.125], wide: [0.33, 0.125], tablet: [0.24, 0.115], slim: [0.34, 0.095] } as Record<Theme['cluster'], [number, number]>)[T.cluster];
   const cz = fit ? fit.cluster[2] : lip + (T.cluster === 'slim' ? 0.075 : T.cluster === 'tablet' ? 0.06 : 0.035); const cy = fit ? fit.cluster[1] : eye.y - (T.cluster === 'slim' ? 0.2 : 0.245) - cS[1] * 0.35;
-  const tilt = Math.atan2(eye.y - cy, eye.z - cz) * (fit ? 0.5 : 0.75); const cx = fit ? fit.cluster[0] : eye.x;
+  const tilt = Math.atan2(eye.y - cy, eye.z - cz) * (fit ? 0.5 : 0.75) * (fit?.tilt ? 0 : 1) + (fit?.tilt ?? 0); const cx = fit ? fit.cluster[0] : eye.x;
   const plane = (w: number, h: number, x: number, y: number, z: number, rx: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x080808 })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0, 'YXZ'); root.add(m); return m; };
   const cluster = plane(cS[0], cS[1], cx, cy, cz + 0.012, -tilt, 0);
-  if (T.cluster === 'tablet' || T.cluster === 'slim') M = F;
+  if (T.cluster === 'tablet' || T.cluster === 'slim' ? !fit?.flush : fit?.hood) M = F;
   M.push().translate(cx, cy, cz).rotX(-tilt);
   if (T.cluster === 'tablet' || T.cluster === 'slim') { M.color('#0a0b0c'); rbox('shiny', cS[0] + 0.02, cS[1] + 0.018, 0.018, 0, 0, 0, 0.008); } else {
     M.color(T.dash); const w = cS[0] / 2 + 0.022; const h = cS[1] / 2 + 0.014; const arch: V3[][] = [[], []];
@@ -101,7 +108,7 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitte
     M.color(T.dash).box('soft', -w, -h - 0.02, -0.05, w, -h, 0.03); M.color('#0a0a0b').box('soft', -w, -h, -0.02, w, h * 0.9, 0.0, 'yxX');
   }
   M.pop(); M = S;
-  const column = new THREE.Group(); if (fit) column.position.set(...fit.column); else column.position.set(eye.x, eye.y - (id === 'albatros' ? 0.41 : 0.375), eye.z - 0.55); column.rotation.x = -0.42; root.add(column);
+  const column = new THREE.Group(); if (fit) column.visible = false; else column.position.set(eye.x, eye.y - (id === 'albatros' ? 0.41 : 0.375), eye.z - 0.55); column.rotation.x = -0.42; root.add(column);
   const wheel = new THREE.Group(); column.add(wheel);
   { const W = new Mesher(); const R = id === 'falke' || id === 'kolibri' ? 0.178 : 0.188; const pts: V3[] = [];
     for (let i = 0; i < 44; i++) { const a = (i / 44) * Math.PI * 2; let x = Math.cos(a) * R; let y = Math.sin(a) * R; if (T.wheel === 'flat') y = Math.max(y, -R * 0.82); if (T.wheel === 'square') { const c = Math.cos(a); const s = Math.sin(a); x = Math.sign(c) * Math.abs(c) ** 0.72 * R; y = Math.sign(s) * Math.abs(s) ** 0.72 * R * 0.87; } pts.push([x, y, 0]); }
@@ -114,15 +121,15 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitte
     W.color('#c9ced1').push().translate(0, -0.006, 0.019).rotX(Math.PI / 2).cyl('metal', 0.014, 0, 0.003, 18).pop();
     if (id !== 'kiebitz') { W.color(T.accentMetal > 0.5 ? '#b9bec2' : '#0d0e0f'); for (const s of [-1, 1]) bx('shiny', 0.034, 0.022, 0.012, s * 0.085, 0.0, 0.0, 0.004); }
     for (const [k, g] of W.geometries()) { const m = new THREE.Mesh(g, mats[k]); wheel.add(m); } }
-  M = F; M.push().translate(eye.x, column.position.y - 0.025, column.position.z - 0.07).rotX(-0.42); M.color('#141517'); rbox('soft', 0.085, 0.085, 0.2, 0, 0, -0.06, 0.02); M.pop(); M = S;
-  const stalk = new THREE.Group(); stalk.position.set(eye.x, column.position.y - 0.01, column.position.z - 0.05); root.add(stalk);
-  { const W = new Mesher(); W.color('#1a1c1e').tube('soft', [[-0.04, 0, 0], [-0.12, 0.012, 0.012], [-0.165, 0.02, 0.02]], 0.008, 6); stalk.add(new THREE.Mesh(W.geometry('soft'), mats.soft)); const V = new Mesher(); V.color('#1a1c1e').tube('soft', [[0.04, 0, 0], [0.12, 0.012, 0.012], [0.165, 0.02, 0.02]], 0.008, 6); const v = new THREE.Mesh(V.geometry('soft'), mats.soft); v.position.copy(stalk.position); root.add(v); }
+  M.push().translate(eye.x, column.position.y - 0.025, column.position.z - 0.07).rotX(-0.42); M.color('#141517'); rbox('soft', 0.085, 0.085, 0.2, 0, 0, -0.06, 0.02); M.pop(); M = S;
+  const stalk = new THREE.Group(); if (fit) { stalk.position.set(...(fit.stalks ?? eye.toArray())); stalk.visible = !!fit.stalks; } else stalk.position.set(eye.x, column.position.y - 0.01, column.position.z - 0.05); root.add(stalk);
+  { const W = new Mesher(); W.color('#1a1c1e').tube('soft', [[-0.04, 0, 0], [-0.12, 0.012, 0.012], [-0.165, 0.02, 0.02]], 0.008, 6); stalk.add(new THREE.Mesh(W.geometry('soft'), mats.soft)); const V = new Mesher(); V.color('#1a1c1e').tube('soft', [[0.04, 0, 0], [0.12, 0.012, 0.012], [0.165, 0.02, 0.02]], 0.008, 6); const v = new THREE.Mesh(V.geometry('soft'), mats.soft); v.position.copy(stalk.position); v.visible = stalk.visible; root.add(v); }
 
   // navigation display
   const sS: [number, number] = fit ? fit.screenSize : id === 'albatros' ? [0.36, 0.215] : id === 'kolibri' ? [0.27, 0.17] : id === 'bussard' ? [0.33, 0.165] : id === 'kiebitz' ? [0.235, 0.15] : [0.27, 0.165];
-  const [sx, sy, sz] = fit ? fit.screen : [0.03, id === 'kiebitz' ? topY - 0.05 : topY - 0.015, lip + 0.05]; const sry = -0.16; const srx = -0.18;
+  const [sx, sy, sz] = fit ? fit.screen : [0.03, id === 'kiebitz' ? topY - 0.05 : topY - 0.015, lip + 0.05]; const [srx, sry] = fit?.screenRot ?? [-0.18, -0.16];
   const screen = plane(sS[0], sS[1], sx, sy, sz + 0.013, srx, sry);
-  { M = F; M.push().translate(sx, sy, sz).rotY(sry).rotX(srx); M.color('#0a0b0c'); rbox('shiny', sS[0] + 0.022, sS[1] + 0.022, 0.02, 0, 0, 0, 0.009); M.pop(); M = S; }
+  { M = fit?.flush ? S : F; M.push().translate(sx, sy, sz).rotY(sry).rotX(srx); M.color('#0a0b0c'); rbox('shiny', sS[0] + 0.022, sS[1] + 0.022, 0.02, 0, 0, 0, 0.009); M.pop(); M = S; }
   // climate controls
   const ky = topY - (slim ? 0.2 : 0.265); M.color('#141618');
   if (!slim) { rbox('shiny', 0.26, 0.07, 0.03, 0, ky, lip + 0.025, 0.012); for (const x of [-0.08, 0, 0.08]) { M.push().translate(x, ky, lip + 0.04).rotX(Math.PI / 2); M.color('#2b2e31').cyl('soft', 0.022, 0, 0.018, 18); M.color(T.glow).box('glow', -0.0015, 0.018, -0.02, 0.0015, 0.02, -0.008); M.pop(); } }
@@ -133,13 +140,13 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitte
   M.color('#ffffff'); if (id !== 'kolibri') rbox('accent', 0.16, 0.012, 0.34, 0, consoleY + 0.003, lip + 0.26, 0.005);
   M.color('#0c0d0e'); for (const z of [0.12, 0.21]) M.push().translate(-0.035 + (z > 0.2 ? 0.07 : 0), consoleY + 0.006, z).cyl('shiny', 0.036, 0, 0.004, 18).pop();
   M.color(T.seat); rbox('cloth', 0.17, 0.09, 0.3, 0, consoleY + 0.06, 0.45, 0.03);
-  const lever = new THREE.Group(); root.add(lever); const manual = id === 'kiebitz' || id === 'falke'; if (fit) lever.position.set(...fit.lever); else lever.position.set(-0.02, id === 'kolibri' ? topY - 0.2 : consoleY, id === 'kolibri' ? lip + 0.02 : lip + 0.25);
+  const lever = new THREE.Group(); root.add(lever); const manual = id === 'kiebitz' || id === 'falke'; if (fit) { lever.position.set(...(fit.lever ?? eye.toArray())); lever.visible = !!fit.lever; } else lever.position.set(-0.02, id === 'kolibri' ? topY - 0.2 : consoleY, id === 'kolibri' ? lip + 0.02 : lip + 0.25);
   { const W = new Mesher(); if (manual) { W.color('#1b1c1e').lathe('soft', [[0.055, 0], [0.035, 0.05], [0.012, 0.09]], 14).color('#b9bec2').cyl('metal', 0.007, 0.05, 0.15, 8).color(id === 'falke' ? '#c9ced1' : '#17181a').lathe(id === 'falke' ? 'metal' : 'soft', [[0.012, 0.145], [0.026, 0.165], [0.027, 0.185], [0.015, 0.202], [0.001, 0.205]], 16); } else if (id === 'kolibri') { W.color('#24282a').push().rotX(Math.PI / 2).cyl('soft', 0.035, 0, 0.03, 20).pop(); } else { W.color('#141618').push().translate(0, 0.04, 0).geom('shiny', new RoundedBoxGeometry(0.045, 0.085, 0.06, 3, 0.014)).pop(); }
     for (const [k, g] of W.geometries()) lever.add(new THREE.Mesh(g, mats[k])); }
   let handbrake: THREE.Group | null = null;
-  if (manual) { handbrake = new THREE.Group(); if (fit) handbrake.position.set(...fit.brake); else handbrake.position.set(0.06, consoleY, 0.33); const W = new Mesher(); W.color('#1b1c1e').tube('soft', [[0, 0, 0], [0, 0.045, -0.1], [0, 0.055, -0.24]], 0.014, 8).color('#c9ced1').tube('metal', [[0, 0.055, -0.24], [0, 0.0555, -0.252]], 0.008, 8); for (const [k, g] of W.geometries()) handbrake.add(new THREE.Mesh(g, mats[k])); root.add(handbrake); } else { M.color('#101214'); rbox('shiny', 0.03, 0.012, 0.03, 0.06, consoleY + 0.008, 0.05, 0.004); }
+  if (manual) { handbrake = new THREE.Group(); if (fit?.brake) handbrake.position.set(...fit.brake); else handbrake.position.set(0.06, consoleY, 0.33); const W = new Mesher(); W.color('#1b1c1e').tube('soft', [[0, 0, 0], [0, 0.045, -0.1], [0, 0.055, -0.24]], 0.014, 8).color('#c9ced1').tube('metal', [[0, 0.055, -0.24], [0, 0.0555, -0.252]], 0.008, 8); for (const [k, g] of W.geometries()) handbrake.add(new THREE.Mesh(g, mats[k])); root.add(handbrake); } else { M.color('#101214'); rbox('shiny', 0.03, 0.012, 0.03, 0.06, consoleY + 0.008, 0.05, 0.004); }
   // pedals
-  const pedal = (x: number, w: number, h: number) => { const g = new THREE.Group(); g.position.set(x, fit ? fit.pedals[0] : 0.52, fit ? fit.pedals[1] : lip - 0.12); const W = new Mesher(); W.color('#222426').tube('m', [[0, 0, 0], [0, -0.14, 0.02], [0, -0.2, 0.05]], 0.008, 5).color('#8d9296').push().translate(0, -0.22, 0.06).rotX(-0.5).box('m', -w / 2, -h / 2, -0.008, w / 2, h / 2, 0.008).pop(); g.add(new THREE.Mesh(W.geometry('m'), mats.metal)); root.add(g); return g; };
+  const pedal = (x: number, w: number, h: number) => { const g = new THREE.Group(); g.position.set(x, fit?.pedals?.[0] ?? 0.52, fit?.pedals?.[1] ?? lip - 0.12); g.visible = !fit || !!fit.pedals; const W = new Mesher(); W.color('#222426').tube('m', [[0, 0, 0], [0, -0.14, 0.02], [0, -0.2, 0.05]], 0.008, 5).color('#8d9296').push().translate(0, -0.22, 0.06).rotX(-0.5).box('m', -w / 2, -h / 2, -0.008, w / 2, h / 2, 0.008).pop(); g.add(new THREE.Mesh(W.geometry('m'), mats.metal)); root.add(g); return g; };
   const pedals = { clutch: manual ? pedal(eye.x - 0.14, 0.055, 0.055) : null, brake: pedal(eye.x - (manual ? 0.01 : 0.04), manual ? 0.055 : 0.11, 0.055), gas: pedal(eye.x + 0.12, 0.045, 0.12) };
 
   // floor, doors, pillars, roof
@@ -196,7 +203,7 @@ export function createCockpit(id: CarId, color: THREE.ColorRepresentation, fitte
   const inner = glassMesh(0.27, 0.074, im, toEye(im, 0.55), 0.02);
   { M.push().mul(inner.matrixWorld.compose(inner.position, inner.quaternion, inner.scale)); M.color('#141517'); rbox('soft', 0.29, 0.09, 0.03, 0, 0, -0.018, 0.013); M.pop(); if (!fit) M.tube('soft', [[im[0], im[1] + 0.02, im[2] - 0.03], [im[0], ft[1] + 0.005, ft[2] - 0.06]], 0.011, 6); }
   const mz = lerp(d.cowl, ft[2], 0.28); const mx = lerp(fb[0], ft[0], 0.2) + 0.16;
-  const out = ([-1, 1] as const).map((s) => { const p: V3 = fit ? [s * fit.outer[0], fit.outer[1], fit.outer[2]] : [s * mx, d.cowlY + 0.1, mz + 0.05]; const g = glassMesh(0.205, 0.135, p, toEye(p, 0.35), 0.03); M.push().mul(new THREE.Matrix4().compose(g.position, g.quaternion, new THREE.Vector3(1, 1, 1))); M.color('#ffffff'); rbox('paint', 0.235, 0.16, 0.09, 0, 0, -0.05, 0.04); M.color('#0b0c0d'); rbox('soft', 0.222, 0.15, 0.02, 0, 0, -0.011, 0.009); M.pop(); if (!fit) M.color('#111213').tube('soft', [[s * (fb[0] - 0.03), d.cowlY + 0.02, mz + 0.02], [s * (mx - 0.05), d.cowlY + 0.05, mz + 0.02]], 0.022, 6); return g; });
+  const out = ([-1, 1] as const).map((s) => { const p: V3 = fit ? [s * fit.outer[0], fit.outer[1], fit.outer[2]] : [s * mx, d.cowlY + 0.1, mz + 0.05]; const [gw, gh] = fit ? fit.mirror ?? [0.175, 0.112] : [0.205, 0.135]; const g = glassMesh(gw, gh, p, toEye(p, 0.35), 0.03); M.push().mul(new THREE.Matrix4().compose(g.position, g.quaternion, new THREE.Vector3(1, 1, 1))); if (!fit) { M.color('#ffffff'); rbox('paint', 0.235, 0.16, 0.09, 0, 0, -0.05, 0.04); } M.color('#0b0c0d'); rbox('soft', gw + 0.014, gh + 0.013, 0.02, 0, 0, -0.011, 0.009); M.pop(); if (!fit) M.color('#111213').tube('soft', [[s * (fb[0] - 0.03), d.cowlY + 0.02, mz + 0.02], [s * (mx - 0.05), d.cowlY + 0.05, mz + 0.02]], 0.022, 6); return g; });
 
   // windscreen for rain, wipers in its plane
   const [gb, gt] = fit ? fit.glass : [fb, ft];

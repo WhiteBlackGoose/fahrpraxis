@@ -469,7 +469,7 @@ export class Game {
 
     // moving parts of the cockpit
     if (inside) {
-      pit.wheel.rotation.z = -car.steer * car.spec.steerRatio * 0.62; pit.stalk.rotation.z = lerp(pit.stalk.rotation.z, state.blink * -0.16, Math.min(1, dt * 14));
+      pit.wheel.rotation.z = -car.steer * car.spec.steerRatio * 0.62; if (hero.wheel) hero.wheel.rotation.z = pit.wheel.rotation.z; pit.stalk.rotation.z = lerp(pit.stalk.rotation.z, state.blink * -0.16, Math.min(1, dt * 14));
       const man = car.spec.drive === 'manual'; if (man) { const g = car.gear; const col = g <= 0 ? (g < 0 ? -1.6 : 0) : Math.floor((g - 1) / 2) - 1; const row = g === 0 ? 0 : g < 0 ? -1 : g % 2 ? -1 : 1; pit.lever.rotation.z = lerp(pit.lever.rotation.z, -col * 0.17, Math.min(1, dt * 12)); pit.lever.rotation.x = lerp(pit.lever.rotation.x, row * 0.2, Math.min(1, dt * 12)); } else pit.lever.rotation.x = lerp(pit.lever.rotation.x, ('PRND'.indexOf(car.selector) - 1.5) * 0.12, Math.min(1, dt * 10));
       if (pit.pedals.clutch) pit.pedals.clutch.rotation.x = car.clutchPedal * 0.4; pit.pedals.brake.rotation.x = car.brake * 0.3; pit.pedals.gas.rotation.x = car.gas * 0.3;
       if (pit.handbrake) pit.handbrake.rotation.x = lerp(pit.handbrake.rotation.x, car.handbrake ? 0.42 : 0, Math.min(1, dt * 14));

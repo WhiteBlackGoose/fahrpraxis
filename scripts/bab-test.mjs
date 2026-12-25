@@ -2,7 +2,7 @@
 import { launch } from './browser.mjs';
 const b = await launch(); const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); let bad = 0; p.on('pageerror', (e) => { console.log('PAGEERROR', e.message); bad++; });
 await p.goto(`http://localhost:${process.env.PORT ?? 5199}/?debug`); await p.waitForFunction(() => window.game, null, { timeout: 40000 }); await p.waitForTimeout(500);
-await p.getByText('Autobahn', { exact: true }).first().click(); await p.getByText('Reiher', { exact: true }).click(); await p.click('.go'); await p.waitForTimeout(500);
+await p.getByText('Autobahn', { exact: true }).first().click(); await p.getByText('Audi', { exact: true }).click(); await p.click('.go'); await p.waitForTimeout(500);
 await p.keyboard.press('KeyU'); await p.keyboard.down('KeyS'); await p.keyboard.press('KeyT'); await p.waitForTimeout(1800); await p.keyboard.press('KeyF'); await p.waitForTimeout(200); await p.keyboard.up('KeyS'); await p.evaluate(() => { if (game.car.handbrake) game.car.toggleHandbrake(); });
 const at = async (place, v, blink, look, want, cars = []) => {
   const h = await p.evaluate(async ([place, v, blink, look, cars]) => {

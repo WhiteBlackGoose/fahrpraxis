@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { CarId } from '../sim/cars';
 
-export interface ModelInfo { /** wheel radius */ R: number; /** front left, front right, rear left, rear right */ hubs: [number, number, number][]; front: number; rear: number }
+export interface ModelInfo { /** wheel radius */ R: number; /** front left, front right, rear left, rear right */ hubs: [number, number, number][]; front: number; rear: number; /** steering wheel: centre, tilt of its axis, radius */ wheel: { c: [number, number, number]; tilt: number; r: number } | null }
 export interface Part { role: string; geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
 export interface CarModel { info: ModelInfo; body: Part[]; wheel: Part[]; steer: Part[] }
 

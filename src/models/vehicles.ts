@@ -56,6 +56,7 @@ export class HeroCar {
   /** Inside: the model where its interior is good enough, else our own bonnet and doors around our own cockpit. */
   setInside(on: boolean) { this.inside = on; this.upper.visible = !on; const fits = this.model && FITS[this.id]; this.base.visible = (on && !fits) || !this.model; if (this.model) this.model.visible = !on || !!fits; for (const o of this.outer) o.visible = !on; }
   /** the model brings its own interior, and it is loaded */ get fitted() { return !!this.model && !!FITS[this.id]; }
+  /** the model's steering wheel */ wheel: THREE.Object3D | null = null;
   /** called once the detailed model is there */ onModel: (() => void) | null = null;
   /** what we replace or do not want to look through from inside */ private outer: THREE.Object3D[] = [];
 
@@ -64,19 +65,34 @@ export class HeroCar {
     const paint = std({ color: this.paint.color, roughness: 0.34, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03 }); this.modelPaint = paint;
     const glass = std({ color: 0x10171a, roughness: 0.03, metalness: 0.2, transparent: true, opacity: 0.55, envMapIntensity: 1.6, side: THREE.DoubleSide });
     const mats = new Map<THREE.Material, THREE.Material>();
+    // textures that contain the paint: alpha says which texels take the colour of the car
+    const painted = (src: THREE.MeshStandardMaterial) => {
+      const q = std({ map: src.map, normalMap: src.normalMap, roughness: 0.6, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide }); const u = { value: paint.color };
+      q.onBeforeCompile = (s) => { s.uniforms.carPaint = u; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 carPaint;').replace('#include <map_fragment>', 'vec4 carT = texture2D(map, vMapUv); float carM = clamp(carT.a * 2. - 1., 0., 1.); diffuseColor.rgb = mix(carT.rgb, carT.rgb * carPaint, carM);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.55, .34, carM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = .35 * carM;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= carM;'); };
+      q.customProgramCacheKey = () => 'painted'; return q;
+    };
     const pick = (role: string, src: THREE.MeshStandardMaterial): THREE.Material => {
       if (role === 'paint') return paint; if (role === 'glass') return glass; if (role === 'roofPaint') return this.roof ??= std({ color: 0xf1efe8, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 });
       let q = mats.get(src); if (q) return q;
-      if (LIGHTS.includes(role)) q = std({ map: src.map, color: src.map ? 0xffffff : LIGHT_BASE[role], roughness: 0.1, transparent: src.transparent, emissive: (this.mats[role] as THREE.MeshStandardMaterial).emissive, emissiveIntensity: 0, side: THREE.DoubleSide });
+      if (role === 'painted') q = painted(src);
+      else if (LIGHTS.includes(role)) q = std({ map: src.map, color: src.map ? 0xffffff : LIGHT_BASE[role], roughness: 0.1, transparent: src.transparent, emissive: (this.mats[role] as THREE.MeshStandardMaterial).emissive, emissiveIntensity: 0, side: THREE.DoubleSide });
       else if (role === 'lens') q = std({ color: 0xffffff, roughness: 0.03, transparent: true, opacity: 0.16, envMapIntensity: 1.5 });
-      else { q = src.clone(); this.own.push(q); const s = q as THREE.MeshStandardMaterial; s.side = THREE.DoubleSide; s.transparent = false; if (role === 'wheel') { s.metalness = Math.min(s.metalness, 0.6); s.roughness = Math.max(s.roughness, 0.35); } if (role === 'interior') { s.roughness = Math.max(s.roughness, 0.7); s.metalness = 0; const t = TINT[this.id]; if (t) s.color.setRGB(...t); } }
+      else { q = src.clone(); this.own.push(q); const s = q as THREE.MeshStandardMaterial; s.side = THREE.DoubleSide; s.transparent = false; if (role === 'wheel') { s.metalness = Math.min(s.metalness, 0.6); s.roughness = Math.max(s.roughness, 0.35); } if (role === 'interior' || role === 'steer') { if (!s.metalnessMap) { s.roughness = Math.max(s.roughness, 0.7); s.metalness = 0; } const t = TINT[this.id]; if (t) { s.color.setRGB(...t); twoTone(s); } } }
       mats.set(src, q); if (LIGHTS.includes(role)) this.lamps.push([role, q as THREE.MeshPhysicalMaterial]); return q;
     };
-    const add = (to: THREE.Object3D, l: CarModel['body']) => { for (const p of l) { const q = new THREE.Mesh(p.geometry, pick(p.role, p.material)); q.castShadow = p.role !== 'glass' && p.role !== 'lens'; q.receiveShadow = p.role !== 'interior' && p.role !== 'misc'; if (p.role === 'glass' || p.role === 'sweeper' || to === steer) this.outer.push(q); to.add(q); } };
-    const steer = new THREE.Group(); g.add(steer); add(g, m.body); add(steer, m.steer);
+    const add = (to: THREE.Object3D, l: CarModel['body']) => { for (const p of l) { const q = new THREE.Mesh(p.geometry, pick(p.role, p.material)); q.castShadow = p.role !== 'glass' && p.role !== 'lens'; q.receiveShadow = p.role !== 'interior' && p.role !== 'misc'; if (p.role === 'glass' || p.role === 'sweeper') this.outer.push(q); to.add(q); } };
+    const steer = new THREE.Group(); add(g, m.body);
+    if (m.info.wheel) { // turns about its own axis
+      const w = m.info.wheel; const pivot = new THREE.Group(); pivot.position.fromArray(w.c); pivot.rotation.x = -w.tilt; const back = new THREE.Group(); back.matrixAutoUpdate = false; back.matrix.makeRotationX(w.tilt).multiply(new THREE.Matrix4().makeTranslation(-w.c[0], -w.c[1], -w.c[2])); add(back, m.steer); steer.add(back); pivot.add(steer); g.add(pivot); this.wheel = steer;
+    }
     for (const [i, h] of m.info.hubs.entries()) { const holder = new THREE.Group(); holder.position.fromArray(h); const spin = new THREE.Group(); const face = new THREE.Group(); if (h[0] < 0) face.rotation.y = Math.PI; add(face, m.wheel); spin.add(face); holder.add(spin); g.add(holder); this.wheels.push(spin); if (i < 2) this.steer.push(holder); }
     const pm = new THREE.MeshStandardMaterial({ map: plate(), roughness: 0.4 }); this.own.push(pm);
-    for (const [z, y, rot] of [[m.info.front - 0.012, PLATE_Y[this.id][0], Math.PI], [m.info.rear + 0.012, PLATE_Y[this.id][1], 0]]) { const q = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.11, 0.012), pm); q.position.set(0, y, z); q.rotation.y = rot; g.add(q); }
+    for (const [i, [y, inset, lean]] of PLATES[this.id].entries()) { const q = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.11, 0.012), pm); q.position.set(0, y, i ? m.info.rear - inset + 0.012 : m.info.front + inset - 0.012); q.rotation.set(lean, i ? 0 : Math.PI, 0); g.add(q); }
+    const bm = new THREE.MeshStandardMaterial({ map: BADGES[this.id] ? badge(this.id) : null, roughness: 0.3, metalness: 0.2 }); this.own.push(bm);
+    for (const [at, n, r, onWheel] of BADGES[this.id] ?? []) {
+      const q = new THREE.Mesh(new THREE.CircleGeometry(r, 32), bm); const up = new THREE.Vector3(...n).normalize(); q.position.set(...at).addScaledVector(up, 0.004); q.rotation.order = 'YXZ'; q.rotation.set(n[2] < 0 ? Math.asin(-up.y) : -Math.asin(up.y), n[2] < 0 ? Math.PI : 0, 0);
+      g.add(q); if (onWheel && this.wheel) { g.updateMatrixWorld(true); this.wheel.attach(q); }
+    }
     g.traverse((o) => o.layers.mask = this.root.layers.mask); this.model = g; this.root.add(g); this.setInside(this.inside); if (this.state) this.setLights(this.state); this.onModel?.();
   }
   private modelPaint: THREE.MeshPhysicalMaterial | null = null; private roof: THREE.Material | null = null; private lamps: [string, THREE.MeshPhysicalMaterial][] = []; private state: LightState | null = null;
@@ -89,10 +105,42 @@ export class HeroCar {
   dispose() { this.gone = true; this.base.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); for (const m of this.own) m.dispose(); }
 }
 
-/** height of the number plates, front and rear */
-const PLATE_Y: Record<CarId, [number, number]> = { kiebitz: [0.4, 0.62], falke: [0.3, 0.42], reiher: [0.5, 0.45], bussard: [0.52, 0.8], kolibri: [0.38, 0.6], albatros: [0.4, 0.62] };
+/** number plates: height, distance from the end of the car and lean, front and rear */
+const PLATES: Record<CarId, [y: number, inset: number, lean: number][]> = { kiebitz: [[0.42, 0.0, 0], [0.45, 0.0, 0]], falke: [[0.42, 0, 0], [0.68, 0.06, 0]], reiher: [[0.4, 0, 0], [0.86, 0.035, 0]], bussard: [[0.5, 0, 0], [0.82, 0.05, 0]], kolibri: [[0.42, 0, 0], [0.6, 0, 0]], albatros: [[0.42, 0, 0], [0.76, 0.025, 0]] };
+/** Badges the models lack: point on the surface, normal, radius; the last flag marks the one on the steering wheel. */
+type Badge = [at: [number, number, number], normal: [number, number, number], r: number, wheel?: boolean];
+const BADGES: Partial<Record<CarId, Badge[]>> = {
+  falke: [[[0, 0.765, -1.889], [0, 0.917, -0.399], 0.041], [[0, 0.834, 2.18], [0, 0.09, 0.996], 0.052], [[-0.36, 0.85, -0.265], [0, 0.458, 0.889], 0.027, true]],
+  kolibri: [[[0, 0.735, -1.268], [0, 0.65, -0.76], 0.04], [[0, 1.015, 1.254], [0, 0.201, 0.98], 0.036], [[-0.326, 0.95, -0.188], [0, 0.254, 0.967], 0.02, true]],
+};
+const badgeTex: Partial<Record<CarId, THREE.Texture>> = {};
+function badge(id: CarId) {
+  return (badgeTex[id] ??= texture(canvas(256, 256, (c) => {
+    const disc = (r: number, col: string) => { c.fillStyle = col; c.beginPath(); c.arc(128, 128, r, 0, 7); c.fill(); };
+    if (id === 'falke') {
+      disc(128, '#c9cdd1'); disc(121, '#0b0c0e'); disc(78, '#c9cdd1');
+      for (let k = 0; k < 4; k++) { c.fillStyle = k % 2 ? '#f4f6f7' : '#1c6fb8'; c.beginPath(); c.moveTo(128, 128); c.arc(128, 128, 73, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2); c.fill(); }
+      c.fillStyle = '#eef0f2'; c.font = '700 40px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const [t, w] of [['B', -0.72], ['M', 0], ['W', 0.72]] as const) { c.save(); c.translate(128, 128); c.rotate(w); c.fillText(t, 0, -98); c.restore(); }
+    } else {
+      disc(128, '#d3d7da'); disc(120, '#26292c'); c.strokeStyle = '#e3e6e8'; c.lineWidth = 34; c.beginPath(); c.arc(116, 128, 66, 0.75, Math.PI * 2 - 0.75); c.stroke();
+      c.fillStyle = '#f2c200'; c.beginPath(); c.moveTo(150, 84); c.lineTo(212, 128); c.lineTo(150, 172); c.fill();
+    }
+  }), true, false));
+}
+/** The Smart's interior is one plain grey: dark top and dials, light panels, cloth seats with a red stripe, fine grain. */
+function twoTone(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCab = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;\nfloat cabH(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }').replace('#include <color_fragment>', `#include <color_fragment>
+bool seat = vCab.z > -.08 && vCab.y < 1.32 && abs(vCab.x) < .6; float mid = abs(abs(vCab.x) - .325);
+vec3 cab = seat ? (mid < .13 ? vec3(.16, .018, .016) : vec3(.022, .023, .026)) : vCab.y > 1.3 ? vec3(.3, .3, .29) : (vCab.z < -.2 && vCab.y > .93) ? vec3(.02, .021, .024) : vCab.y < .42 ? vec3(.012) : vec3(.085, .088, .094);
+float near = 1. - smoothstep(.0008, .003, length(fwidth(vCab)));
+diffuseColor.rgb = cab * (1. + near * .35 * (seat ? sin(vCab.x * 1400.) * sin((vCab.y + vCab.z) * 1400.) * .5 : cabH(floor(vCab * 700.)) - .5));`);
+  };
+  m.customProgramCacheKey = () => 'twotone';
+}
 /** brightens and colours the nearly black interior textures */
-const TINT: Partial<Record<CarId, [number, number, number]>> = { kiebitz: [4.2, 4.7, 5.4], reiher: [6.2, 4.6, 3.4], kolibri: [1.5, 1.62, 1.6] };
+const TINT: Partial<Record<CarId, [number, number, number]>> = { kolibri: [0.15, 0.155, 0.165] };
 let plateTex: THREE.Texture | null = null;
 function plate() {
   return (plateTex ??= texture(canvas(512, 108, (c) => {
@@ -197,7 +245,7 @@ export class Fleet {
       const M = new Mesher(); const low = lowModels.get(kind as CarId); let geos: [string, THREE.BufferGeometry][] = [];
       if (low) {
         geos = low.body.map((p) => [p.role, p.geometry.clone()]);
-        for (const h of low.info.hubs) for (const p of low.wheel) { const g = p.geometry.clone(); if (h[0] < 0) g.rotateY(Math.PI); geos.push([p.role, g.translate(...h)]); }
+        const d = BODIES[kind as CarId]; for (const h of low.info.hubs) { M.push().translate(...h); if (h[0] < 0) M.rotY(Math.PI); wheel(M, low.info.R, d.spokes, d.rim, false); M.pop(); } geos.push(...M.geometries());
       } else if (kind in BODIES) { const id = kind as CarId; buildBody(M, id, false); const d = BODIES[id]; for (const z of [-d.wb / 2, d.wb / 2]) both((s) => { M.push().translate(s * (d.W / 2 - 0.12), d.R, z); if (s < 0) M.rotY(Math.PI); wheel(M, d.R, d.spokes, d.rim, false); M.pop(); }); } else buildOther(M, kind);
       const set: Set3 = { iA: new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), iB: new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), n: 0, max };
       const parts: Record<string, THREE.BufferGeometry[]> = { paint: [], glass: [], rest: [], lights: [] };
