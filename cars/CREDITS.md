@@ -4,11 +4,13 @@ Die Dateien in `public/cars` sind bearbeitete Fassungen dieser Modelle, alle unt
 
 | Im Spiel | Original | Urheber |
 | --- | --- | --- |
-| Kiebitz | [City Compact '95](https://sketchfab.com/3d-models/city-compact-95-low-poly-model-122a22d210234596ad23623588d0d166) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
-| Reiher | ['80s Generic USA Station wagon](https://sketchfab.com/3d-models/80s-generic-usa-station-wagon-low-poly-model-aa0becb6e854422596cac6b21bf79787) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
-| Bussard | [Generic SUV](https://sketchfab.com/3d-models/generic-suv-low-poly-model-2866efdfa943484391ef8313768e074d) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
-| Kolibri | [British Compact '67](https://sketchfab.com/3d-models/british-compact-67-low-poly-model-1269720ec7b84c899eac77c1d325141e) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
-| Albatros | [Generic sedan 2010](https://sketchfab.com/3d-models/generic-sedan-2010-low-poly-model-7fd6e15785fa4aa9bfd6e31eb7c97ba6) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
-| Falke | [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, nach einem CC0-Modell von Unity Fan |
+| Renault Logan | [Renault Logan 2004](https://sketchfab.com/3d-models/renault-logan-2004-e4f9463f6e004b90bb977d12f6375b9c) | [Denis Petrushin](https://sketchfab.com/goooddenis) |
+| BMW M3 E30 | [Low Poly Car - BMW E30 1985 White](https://sketchfab.com/3d-models/low-poly-car-bmw-e30-1985-white-9dea494b447e442fafbddfc7eccbf158) | [tedpermana](https://sketchfab.com/tedpermana) |
+| Audi A4 Avant | [Audi A4 B5.5 Avant](https://sketchfab.com/3d-models/audi-a4-b55-avant-2f6aea1435bd4ad093146c019c8e0fb6) | [Tomaso](https://sketchfab.com/Tomasoo) |
+| Mercedes E 350 | [Mercedes E Class W212](https://sketchfab.com/3d-models/mercedes-e-class-w212-119c5e10733142b197aa53b86f6aeb04) | [Peter_D](https://sketchfab.com/better_peter) |
+| Smart fortwo | [Smart ForTwo w451 Low poly model](https://sketchfab.com/3d-models/smart-fortwo-w451-low-poly-model-25c6874d173a4f6ca63e150bbd505686) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) |
+| Tesla Model 3 | [Tesla M3 model](https://sketchfab.com/3d-models/tesla-m3-model-3a602469d7874d1397efa67182198705) | [wintrez](https://sketchfab.com/wintrez) |
 
-Geändert: Maße an die Fahrphysik angepasst, Embleme, Kennzeichen, Schalthebel, Pedale und Spiegel entfernt oder ersetzt, Lichter getrennt, Farben, vereinfachte Fassungen für den Verkehr (`scripts/pack-cars.mjs`).
+Geändert: Maße an die Fahrphysik angepasst, Kennzeichen, Anzeigen, Schalthebel, Pedale und Spiegelgläser entfernt oder ersetzt, Lenkrad beweglich, Lichter getrennt, Lack einfärbbar, Texturen von Logan und BMW überarbeitet, vereinfachte Fassungen für den Verkehr (`scripts/pack-cars.mjs`).
+
+Marken, Logos und Modellnamen gehören den jeweiligen Herstellern. Fahrpraxis ist ein privates Projekt und steht in keiner Verbindung zu ihnen.
