@@ -4,7 +4,7 @@ const b = await launch(); let bad = 0;
 const run = async (car, stall) => {
   const p = await b.newPage({ viewport: { width: 1000, height: 600 } }); p.on('pageerror', (e) => { console.log('PAGEERROR', e.message); bad++; });
   await p.goto(`http://localhost:${process.env.PORT ?? 5199}/?debug`); await p.waitForFunction(() => window.game, null, { timeout: 40000 });
-  await p.evaluate((car) => { const g = game; g.setCar(car, '#e2ae1f'); g.opt.shoulder = false; }, car);
+  await p.evaluate(async (car) => { const g = game; await g.setCar(car, '#e2ae1f'); g.opt.shoulder = false; }, car);
   const r = await p.evaluate(async ([car, stall]) => {
     const g = game; const M = (await import('/src/sim/missions.ts')).MISSIONS.find((m) => m.id === 'parken'); g.begin(M); const c = g.car; const bay = g.parkBay; const out = []; const man = c.spec.drive === 'manual';
     const put = (u, w, ang) => { c.x = bay.x + Math.cos(bay.a) * u - Math.sin(bay.a) * w; c.z = bay.z + Math.sin(bay.a) * u + Math.cos(bay.a) * w; c.a = bay.a + ang; c.v = 0; c.steer = 0; };

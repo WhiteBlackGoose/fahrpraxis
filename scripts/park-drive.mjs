@@ -3,7 +3,7 @@ import { launch } from './browser.mjs';
 const b = await launch(); let bad = 0;
 const run = async (car, off) => {
   const p = await b.newPage({ viewport: { width: 640, height: 400 } }); await p.goto(`http://localhost:${process.env.PORT ?? 5199}/?debug`); await p.waitForFunction(() => window.game, null, { timeout: 40000 });
-  await p.evaluate(async ([car, off]) => { const g = game; g.setCar(car, '#e2ae1f'); const M = (await import('/src/sim/missions.ts')).MISSIONS.find((m) => m.id === 'parken'); g.begin({ ...M, cars: 0, people: 0, bikes: 0 }); g.traffic.vehicles.length = 0; const c = g.car; const y = g.parkBay; c.x = y.x + Math.cos(y.a) * 6 - Math.sin(y.a) * off; c.z = y.z + Math.sin(y.a) * 6 + Math.cos(y.a) * off; c.a = y.a; g.state.belt = true; g.state.blink = 1; c.running = true; c.rpm = 900; c.handbrake = false; c.selector = 'R'; c.gear = -1; }, [car, off]);
+  await p.evaluate(async ([car, off]) => { const g = game; await g.setCar(car, '#e2ae1f'); const M = (await import('/src/sim/missions.ts')).MISSIONS.find((m) => m.id === 'parken'); g.begin({ ...M, cars: 0, people: 0, bikes: 0 }); g.traffic.vehicles.length = 0; const c = g.car; const y = g.parkBay; c.x = y.x + Math.cos(y.a) * 6 - Math.sin(y.a) * off; c.z = y.z + Math.sin(y.a) * 6 + Math.cos(y.a) * off; c.a = y.a; g.state.belt = true; g.state.blink = 1; c.running = true; c.rpm = 900; c.handbrake = false; c.selector = 'R'; c.gear = -1; }, [car, off]);
   const held = new Set(); const set = async (want) => { for (const k of [...held]) if (!want.has(k)) { await p.keyboard.up(k); held.delete(k); } for (const k of want) if (!held.has(k)) { await p.keyboard.down(k); held.add(k); } };
   const T = Date.now(); let r; const log = [];
   while (Date.now() - T < 60000) {

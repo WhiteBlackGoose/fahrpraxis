@@ -10,15 +10,17 @@ export interface CarModel { info: ModelInfo; body: Part[]; wheel: Part[]; steer:
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map<string, Promise<CarModel>>();
-export const lowModels = new Map<CarId, CarModel>();
+/** what is loaded; the traffic uses the light versions */ export const models = new Map<CarId, CarModel>(); export const lowModels = new Map<CarId, CarModel>();
 
 export function loadModel(id: CarId, low = false): Promise<CarModel> {
   const key = id + (low ? '_low' : ''); let p = cache.get(key);
-  if (!p) { p = loader.loadAsync(`${import.meta.env?.BASE_URL ?? '/'}cars/${key}.glb`).then((g) => read(g.scene)); p.catch(() => cache.delete(key)); cache.set(key, p); }
+  if (!p) { p = fetchModel(`${import.meta.env?.BASE_URL ?? '/'}cars/${key}.glb`).then((m) => { (low ? lowModels : models).set(id, m); return m; }); p.catch(() => cache.delete(key)); cache.set(key, p); }
   return p;
 }
-/** Light versions for the traffic; whatever fails to load keeps its built-in body. */
-export async function preload(ids: CarId[]) { await Promise.all(ids.map((id) => loadModel(id, true).then((m) => lowModels.set(id, m)).catch(() => undefined))); }
+/** three tries: there is nothing else to show */
+async function fetchModel(url: string): Promise<CarModel> {
+  for (let n = 1; ; n++) try { return read((await loader.loadAsync(url)).scene); } catch (e) { if (n > 2) throw new Error(`Automodell fehlt: ${url}`, { cause: e }); await new Promise((r) => setTimeout(r, n * 700)); }
+}
 
 function read(scene: THREE.Group): CarModel {
   scene.updateMatrixWorld(true); const m: CarModel = { info: scene.userData as ModelInfo, body: [], wheel: [], steer: [] };

@@ -18,7 +18,7 @@ async function cars() {
   sky.set({ dark: num('dark', 0), wet: 0, sunAz: num('az', 3.6) });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(200, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 })); ground.receiveShadow = true; scene.add(ground);
   const { HeroCar, Fleet } = await import('./models/vehicles');
-  const { CARS } = await import('./sim/cars'); const { loadModel, preload } = await import('./models/loaded'); await preload(CARS.map((c) => c.id)); await Promise.all(CARS.map((c) => loadModel(c.id)));
+  const { CARS } = await import('./sim/cars'); const { loadModel } = await import('./models/loaded'); await Promise.all(CARS.flatMap((c) => [loadModel(c.id), loadModel(c.id, true)]));
   if (q.has('fleet')) {
     const f = new Fleet(); scene.add(f.group);
     const kinds = ['kiebitz', 'falke', 'reiher', 'bussard', 'kolibri', 'albatros', 'van', 'truck', 'bus', 'ambulance', 'bike', 'bike'];
@@ -44,7 +44,7 @@ async function inside() {
   const id = q.get('cockpit') as 'kiebitz'; const col = carById(id).colors[0].hex;
   const net = new Network(); const town = new Town(net); if (!q.has('fast')) { await town.build(async () => {}); scene.add(town.group); }
   sky.set({ dark: num('dark', 0), wet: 0, sunAz: num('az', 2.3) }); if (!q.has('fast')) town.setLight(num('dark', 0), 0);
-  const h = new HeroCar(id, col); await (await import('./models/loaded')).loadModel(id); await new Promise((f) => setTimeout(f, 60)); const c = createCockpit(id, col, h.fitted); h.setInside(true); if (q.has('raw')) c.root.children.forEach((o) => (o.visible = false)); c.eye.set(num('ex', c.eye.x), num('ey', c.eye.y), num('ez', c.eye.z)); h.root.add(c.root); c.setNight(num('dark', 0));
+  await (await import('./models/loaded')).loadModel(id); const h = new HeroCar(id, col); const c = createCockpit(id, carById(id).drive === 'manual'); h.setInside(true); if (q.has('raw')) c.root.children.forEach((o) => (o.visible = false)); c.eye.set(num('ex', c.eye.x), num('ey', c.eye.y), num('ez', c.eye.z)); h.root.add(c.root);
   h.root.position.set(-200, 0, 5.2); h.root.rotation.y = -Math.PI / 2 + 0.03; scene.add(h.root); h.root.updateMatrixWorld();
   cam.fov = num('fov', 68); cam.near = 0.03; cam.updateProjectionMatrix(); c.root.add(cam); cam.position.copy(c.eye); cam.rotation.set(-THREE.MathUtils.degToRad(num('pitch', 5)), THREE.MathUtils.degToRad(num('yaw', 0)), 0, 'YXZ'); cam.updateMatrixWorld(true);
   hits(h.root);

@@ -52,11 +52,6 @@ export function drawCluster(c: C, w: number, h: number, T: Theme, i: DashInfo) {
   if (T.cluster === 'round') { // kiebitz: one big speedometer, small rev counter
     dial(c, T, w * 0.62, h * 0.53, h * 0.45, kmh, 200, 20, 2, 'km/h'); dial(c, T, w * 0.2, h * 0.55, h * 0.34, car.rpm, 7000, 1000, 2, '×1000/min', car.spec.redline, 1000);
     text(gear, w * 0.62, h * 0.86, h * 0.13, T.glow); text(i.clock, w * 0.2, h * 0.87, h * 0.075);
-  } else if (T.cluster === 'sport') { // falke: rev counter in the middle with digital speed
-    dial(c, T, w * 0.5, h * 0.53, h * 0.47, car.rpm, 8000, 1000, 5, '', car.spec.redline, 1000);
-    text(String(Math.round(kmh)), w * 0.5, h * 0.72, h * 0.21); text('km/h', w * 0.5, h * 0.88, h * 0.07, '#aaa'); text(gear, w * 0.86, h * 0.42, h * 0.38, car.rpm > car.spec.redline * 0.93 ? R : d.ink); text('GANG', w * 0.86, h * 0.66, h * 0.07, '#888');
-    text(i.clock, w * 0.14, h * 0.38, h * 0.1); text(`${i.temp}°C`, w * 0.14, h * 0.52, h * 0.09, '#aaa'); text(`${(car.odometer / 1000).toFixed(1).replace('.', ',')} km`, w * 0.14, h * 0.65, h * 0.08, '#aaa');
-    const lit = clamp((car.rpm - 4200) / (car.spec.redline - 4200), 0, 1) * 10; for (let k = 0; k < 10; k++) { c.fillStyle = k < lit ? (k > 7 ? R : k > 4 ? Y : G) : '#222'; c.fillRect(w * 0.5 + (k - 5) * w * 0.028, h * 0.012, w * 0.024, h * 0.035); }
   } else if (T.cluster === 'classic' || T.cluster === 'wide') {
     const wide = T.cluster === 'wide'; const rmax = car.spec.fuel === 'Diesel' ? 5000 : 7000;
     if (wide) { const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#2a1708'); g.addColorStop(0.5, '#0b0a0a'); g.addColorStop(1, '#2a1708'); c.fillStyle = g; c.fillRect(0, 0, w, h); }
@@ -71,10 +66,10 @@ export function drawCluster(c: C, w: number, h: number, T: Theme, i: DashInfo) {
     text(`${Math.round(car.power)} kW`, x0 + ww / 2, h * 0.7, h * 0.13, '#b9c8de'); battery(c, w * 0.8, h * 0.66, w * 0.15, h * 0.14, car.soc); text(`${Math.round(car.soc * 100)} %`, w * 0.875, h * 0.91, h * 0.1, '#b9c8de'); text(gear, w * 0.875, h * 0.38, h * 0.36, d.ink); text(i.clock, x0 + ww / 2, h * 0.9, h * 0.1, '#8ea2bf');
   }
   // tell-tales
-  const t = h * 0.1; const y = T.cluster === 'sport' ? h * 0.12 : h * 0.09; const lb = (state.blink === -1 || state.hazard) && i.flash; const rb = (state.blink === 1 || state.hazard) && i.flash;
+  const t = h * 0.1; const y = h * 0.09; const lb = (state.blink === -1 || state.hazard) && i.flash; const rb = (state.blink === 1 || state.hazard) && i.flash;
   const m = T.cluster === 'round' ? 0.4 : 0.5;
   tell(c, w * 0.05, y, t * 1.35, 'left', lb, G); tell(c, w * 0.95, y, t * 1.35, 'right', rb, G);
-  const row = T.cluster === 'sport' ? [0.12, 0.17, 0.22, 0.27, 0.73, 0.78, 0.83, 0.88] : T.cluster === 'round' ? [0.31, 0.355, 0.4, 0.445, 0.85, 0.9, 0.85, 0.9] : [m - 0.16, m - 0.11, m - 0.06, m - 0.01, m + 0.04, m + 0.09, m + 0.14, m + 0.19];
+  const row = T.cluster === 'round' ? [0.31, 0.355, 0.4, 0.445, 0.85, 0.9, 0.85, 0.9] : [m - 0.16, m - 0.11, m - 0.06, m - 0.01, m + 0.04, m + 0.09, m + 0.14, m + 0.19];
   const ry = (k: number) => (T.cluster === 'round' ? (k > 5 ? h * 0.92 : k > 3 ? h * 0.8 : y) : y); const S: [string, boolean, string][] = [['low', state.low, G], ['high', state.high, B], ['belt', !state.belt, R], ['park', car.handbrake || car.selector === 'P' && car.spec.drive !== 'manual', R], ['abs', car.abs, Y], [ev ? 'ready' : 'batt', ev ? car.running : !car.running && on !== car.running, ev ? G : R], [ev ? 'batt' : 'oil', !car.running, R]];
   S.forEach(([k, o, col], n) => tell(c, w * row[n], ry(n), t, k, o, col));
   if (i.limit && kmh > i.limit + 3) { c.strokeStyle = R; c.lineWidth = h * 0.02; c.globalAlpha = i.flash ? 1 : 0.4; c.strokeRect(1, 1, w - 2, h - 2); c.globalAlpha = 1; }

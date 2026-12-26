@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RainStreaks, windscreenMaterial } from '../gfx/rain';
 import { Sky } from '../gfx/sky';
 import { createCockpit, type Cockpit } from '../models/cockpit';
+import { loadModel, models } from '../models/loaded';
 import { Fleet, HeroCar, yawOf, type ParkedCar } from '../models/vehicles';
 import { Car, type Selector } from '../sim/car';
 import { CARS, carById, type CarId } from '../sim/cars';
@@ -18,6 +19,7 @@ import { isBab, type Bay, type Edge, type Network } from '../world/network';
 import { overlap, type Box2, type Town } from '../world/town';
 import { ClutchLesson } from './clutch';
 import type { Input } from './input';
+import { Showroom } from './showroom';
 
 export interface Options { shoulder: boolean; autoClutch: boolean; coach: boolean; quality: 0 | 1 | 2; mouseSteer: boolean; hints: boolean; dark: number; wet: number; density: number; naviVoice: boolean; rules: number }
 export interface GameUI { toast(kind: 'fault' | 'good' | 'info', title: string, text?: string, foot?: string): void; big(text: string, ms: number): void; escape(): void; map(): void; finish(r: Result): void; fault(e: import('../sim/examiner').Entry): void; updateFault(e: import('../sim/examiner').Entry): void }
@@ -46,9 +48,9 @@ export class Game {
   private marker: THREE.Group; private bayMark: THREE.Mesh; private ball: THREE.Mesh; private wsMat = windscreenMaterial();
   private frame = 0; private wipePh = 0; private lastBlinkOn = false; private absT = 0; private beltT = 0; private sigT = -1; private blinkTurned = 0; private jolt = 0;
   private finishT = 0; private spec: { t: number; step: number; n: number; from: number; react: number; dists: number[]; kid: Person | null; bx: number; bz: number; ba: number } = { t: 0, step: 0, n: 0, from: 0, react: 0, dists: [], kid: null, bx: 0, bz: 0, ba: 0 };
-  private overlapping = false; private orbit = 0.6; private raf = rng(Date.now() & 0xffff); private wasSiren = false;
+  private overlapping = false; private show: Showroom; private raf = rng(Date.now() & 0xffff); private wasSiren = false;
 
-  constructor(public canvas: HTMLCanvasElement, public net: Network, public town: Town, public input: Input, public sound: Sound, public ui: GameUI) {
+  constructor(public canvas: HTMLCanvasElement, public net: Network, public town: Town, public input: Input, public sound: Sound, public ui: GameUI, first: CarId, color: string) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.sky = new Sky(this.renderer, this.scene); this.fleet = new Fleet();
     this.scene.add(town.group, this.fleet.group, this.rain.mesh, this.spot, this.spot.target);
@@ -61,7 +63,7 @@ export class Game {
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), new THREE.MeshStandardMaterial({ color: 0xe03a2e, roughness: 0.4 })); this.ball.castShadow = true; this.ball.visible = false;
     this.scene.add(this.marker, this.bayMark, this.ball);
     this.clusterC.width = 768; this.screenC.width = 640;
-    this.resetParked(); this.setCar('kiebitz', this.color); this.resize(); addEventListener('resize', () => this.resize());
+    this.show = new Showroom(canvas, () => this.mode === 'menu'); this.resetParked(); void this.setCar(first, color); this.resize(); addEventListener('resize', () => this.resize());
     this.applyWeather(0, 0);
   }
 
@@ -76,28 +78,28 @@ export class Game {
   }
   private bindMirrors() { if (!this.rts.length) return; const m = this.pit.mirrors; [m.inner, m.left, m.right].forEach((mesh, i) => { const mat = mesh.material as THREE.MeshBasicMaterial; mat.map = this.rts[i].texture; mat.color.set(0xffffff); mat.needsUpdate = true; }); }
 
-  setCar(id: CarId, color: string) {
-    this.carId = id; this.color = color;
-    if (this.hero) { this.scene.remove(this.hero.root); this.hero.dispose(); }
-    const hero = this.hero = new HeroCar(id, color); hero.root.traverse((o) => o.layers.set(1)); this.scene.add(hero.root); this.setPit(false);
-    hero.onModel = () => { if (hero.fitted && hero === this.hero) this.setPit(true); };
-    this.car = new Car(carById(id)); this.car.autoClutch = this.opt.autoClutch;
-    this.sound.setCar(this.car.spec);
-    if (this.mode === 'menu') this.showroom();
-    this.pit.setNight(this.dark);
+  /** set while a chosen car is still on its way */ loading: Promise<boolean> | null = null;
+  /** Puts the car there, at once if its model is loaded; until then the present one stays. False: could not be loaded. */
+  setCar(id: CarId, color: string): Promise<boolean> {
+    this.color = color; this.want = id; if (models.has(id)) { this.loading = null; this.place(id); return Promise.resolve(true); }
+    const p: Promise<boolean> = loadModel(id).then(() => true, () => false).then((ok) => { if (this.loading !== p) return true; this.loading = null; if (ok) this.place(id); else { this.want = this.carId; this.color = this.shownColor; } return ok; });
+    return (this.loading = p);
   }
-  /** Our own cockpit at once; the one fitted into the detailed model as soon as that is loaded. */
-  private setPit(fitted: boolean) {
-    if (this.pit) { this.pit.root.removeFromParent(); this.pit.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
-    this.pit = createCockpit(this.carId, this.color, fitted); this.pit.root.traverse((o) => o.layers.set(1)); this.hero.root.add(this.pit.root);
+  private want: CarId = 'kiebitz'; private shownColor = '';
+  private place(id: CarId) {
+    this.carId = id; this.shownColor = this.color;
+    if (this.hero) { this.scene.remove(this.hero.root); this.hero.dispose(); this.pit.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+    this.hero = new HeroCar(id, this.color); this.scene.add(this.hero.root);
+    this.car = new Car(carById(id)); this.car.autoClutch = this.opt.autoClutch; this.pit = createCockpit(id, this.car.spec.drive === 'manual'); this.hero.root.add(this.pit.root); this.hero.root.traverse((o) => o.layers.set(1));
     const [cw, ch] = this.pit.clusterSize; this.clusterC.height = Math.round((768 * ch) / cw); const [sw, sh] = this.pit.screenSize; this.screenC.height = Math.round((640 * sh) / sw);
     this.clusterT?.dispose(); this.screenT?.dispose();
     this.clusterT = new THREE.CanvasTexture(this.clusterC); this.screenT = new THREE.CanvasTexture(this.screenC);
     for (const [t, m] of [[this.clusterT, this.pit.cluster], [this.screenT, this.pit.screen]] as const) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; m.material = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); }
     this.pit.windscreen.material = this.wsMat; this.bindMirrors();
-    this.pit.setNight(this.dark);
+    this.sound.setCar(this.car.spec);
+    if (this.mode === 'menu') this.showroom();
   }
-  setColor(c: string) { this.color = c; this.hero.setColor(c); this.pit.setColor(c); }
+  setColor(c: string) { this.color = c; if (this.want === this.carId) { this.shownColor = c; this.hero.setColor(c); } }
 
   showroom() {
     this.mode = 'menu'; this.traffic = null; this.examiner = null; this.mission = null; this.marker.visible = this.bayMark.visible = this.ball.visible = false; this.resetParked();
@@ -111,7 +113,7 @@ export class Game {
     this.parked = this.net.bays.filter((b) => b.taken).map((b) => ({ x: b.x, z: b.z, a: b.a, kind: k[b.seed % 6], color: c[(b.seed >> 4) % 8] }));
   }
 
-  applyWeather(dark: number, wet: number) { this.dark = dark; this.wet = wet; this.sky.set({ dark, wet, sunAz: 2.2 }); this.town.setLight(dark, wet); this.pit?.setNight(dark); this.rain.mesh.visible = wet > 0.05; }
+  applyWeather(dark: number, wet: number) { this.dark = dark; this.wet = wet; this.sky.set({ dark, wet, sunAz: 2.2 }); this.town.setLight(dark, wet); this.rain.mesh.visible = wet > 0.05; }
 
   begin(m: Mission) {
     this.mission = m; this.stage = 0; this.tour = m.id === 'start' && this.opt.hints ? 0 : -1; this.tourT = 0; this.note = ''; this.finishT = 0; this.wasSiren = false;
@@ -341,7 +343,7 @@ export class Game {
   // ------------------------------------------------------------------ frame
   update(dt: number) {
     this.frame++; this.time += dt; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.03;
-    if (this.mode === 'drive' || this.mode === 'done') this.drive(dt); else if (this.mode === 'menu') { this.traffic?.step(Math.min(dt, 0.05)); this.orbit += dt * 0.09; }
+    if (this.mode === 'drive' || this.mode === 'done') this.drive(dt); else if (this.mode === 'menu') { this.traffic?.step(Math.min(dt, 0.05)); this.show.step(dt); }
     this.picture(dt);
   }
 
@@ -469,7 +471,7 @@ export class Game {
 
     // moving parts of the cockpit
     if (inside) {
-      pit.wheel.rotation.z = -car.steer * car.spec.steerRatio * 0.62; if (hero.wheel) hero.wheel.rotation.z = pit.wheel.rotation.z; pit.stalk.rotation.z = lerp(pit.stalk.rotation.z, state.blink * -0.16, Math.min(1, dt * 14));
+      if (hero.wheel) hero.wheel.rotation.z = -car.steer * car.spec.steerRatio * 0.62; pit.stalk.rotation.z = lerp(pit.stalk.rotation.z, state.blink * -0.16, Math.min(1, dt * 14));
       const man = car.spec.drive === 'manual'; if (man) { const g = car.gear; const col = g <= 0 ? (g < 0 ? -1.6 : 0) : Math.floor((g - 1) / 2) - 1; const row = g === 0 ? 0 : g < 0 ? -1 : g % 2 ? -1 : 1; pit.lever.rotation.z = lerp(pit.lever.rotation.z, -col * 0.17, Math.min(1, dt * 12)); pit.lever.rotation.x = lerp(pit.lever.rotation.x, row * 0.2, Math.min(1, dt * 12)); } else pit.lever.rotation.x = lerp(pit.lever.rotation.x, ('PRND'.indexOf(car.selector) - 1.5) * 0.12, Math.min(1, dt * 10));
       if (pit.pedals.clutch) pit.pedals.clutch.rotation.x = car.clutchPedal * 0.4; pit.pedals.brake.rotation.x = car.brake * 0.3; pit.pedals.gas.rotation.x = car.gas * 0.3;
       if (pit.handbrake) pit.handbrake.rotation.x = lerp(pit.handbrake.rotation.x, car.handbrake ? 0.42 : 0, Math.min(1, dt * 14));
@@ -484,7 +486,7 @@ export class Game {
     // camera
     hero.root.updateMatrixWorld(true);
     if (this.mode === 'menu') {
-      const wide = innerWidth > 900; const r = car.spec.length * 2.1; const h = 2.0; camera.fov = 38; const tx = car.x; const tz = car.z; camera.position.set(tx + Math.cos(this.orbit) * r, h, tz + Math.sin(this.orbit) * r); camera.up.set(0, 1, 0); camera.lookAt(tx, 0.72, tz); if (wide) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.04, innerWidth, innerHeight); camera.near = 0.2; camera.updateProjectionMatrix();
+      const wide = innerWidth > 900; const r0 = car.spec.length * 2.1; const R = Math.hypot(r0, 1.28) * this.show.zoom; const el = Math.max(Math.atan2(1.28, r0) + this.show.tilt, Math.asin(-0.4 / R)); const r = R * Math.cos(el); const h = 0.72 + R * Math.sin(el); const o = this.show.yaw; camera.fov = 38; const tx = car.x; const tz = car.z; camera.position.set(tx + Math.cos(o) * r, h, tz + Math.sin(o) * r); camera.up.set(0, 1, 0); camera.lookAt(tx, 0.72, tz); if (wide) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.04, innerWidth, innerHeight); camera.near = 0.2; camera.updateProjectionMatrix();
     } else if (inside) {
       if (camera.view?.enabled) camera.clearViewOffset(); let y = 0; let p = -0.075; let f = 68;
       if (input.has('KeyJ')) { y = 1.12; p = -0.1; } else if (input.has('KeyL')) { y = -1.2; p = -0.1; } else if (input.has('KeyK')) { y = car.reversing || true ? -2.62 : 0; p = -0.08; } else if (input.has('KeyI')) { y = -0.5; p = 0.13; f = 38; }
